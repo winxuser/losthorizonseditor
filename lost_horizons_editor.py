@@ -517,6 +517,23 @@ OUTDOOR = {
 }
 
 
+# Simulated lighting is a display-only transformation of the real GBC palettes.
+GBC_LIGHTING = {
+    "Morning (preview)": (1.0, 0.90, 0.76),
+    "Afternoon (preview)": (0.96, 0.78, 0.65),
+    "Night (preview)": (0.48, 0.60, 0.87),
+}
+
+
+def simulated_lighting(colors, stage):
+    factors = GBC_LIGHTING.get(stage)
+    if factors is None:
+        return [list(palette) for palette in colors]
+    return [[tuple(max(0, min(255, round(channel * factor)))
+                   for channel, factor in zip(rgb, factors))
+             for rgb in palette] for palette in colors]
+
+
 def palettes(root, name, stage, map_name=None):
     folder = root / "color/data"
     constants = {}
@@ -555,7 +572,8 @@ def palettes(root, name, stage, map_name=None):
     ids = [constants[v] if v in constants else int(v.replace("$", "0x"), 0) for v in current[start:start + 8]]
     if len(ids) != 8:
         raise ValueError("Palette set does not contain eight entries")
-    actual = "Night" if name == "forest" else stage if name in OUTDOOR else "Day"
+    simulate = stage in GBC_LIGHTING and detect_profile(root) == "gbc"
+    actual = "Day" if simulate else "Night" if name == "forest" else stage if name in OUTDOOR else "Day"
     if actual != "Day" and not (folder / ("map_palettes_" + actual.lower() + ".asm")).exists():
         actual = "Day"
     suffix = "" if actual == "Day" else "_" + actual.lower()
@@ -577,6 +595,9 @@ def palettes(root, name, stage, map_name=None):
             source += " | " + map_name + " roof: " + label
         except(OSError, ValueError, KeyError, IndexError) as e:
             source += " | Roof unavailable: " + str(e)
+    if simulate:
+        result = simulated_lighting(result, stage)
+        source = stage + " | simulated lighting, not saved to ROM | " + source
     return result, source
 
 
@@ -1660,6 +1681,8 @@ class App:
     def stage_choices(self):
         if self.profile in ("vanilla", "yellow"):
             return (["SGB Auto"] if self.sgb else []) + ["DMG grayscale", "DMG green"] + [f"SGB palette {i:02X}" + (f" | {name}" if name else "") for i, (name, _) in enumerate(self.sgb_entries)]
+        if self.profile == "gbc":
+            return ["Day"] + list(GBC_LIGHTING)
         return ["Day"] + [stage for stage in STAGES if stage != "Day" and (self.root / "color/data" / ("map_palettes_" + stage.lower() + ".asm")).exists()]
 
     def preview_colors(self, stage, map_name=None):
@@ -1683,7 +1706,8 @@ class App:
             except(OSError, ValueError, KeyError, IndexError) as exc:
                 self.legacy_attrs = [0] * 256
                 self.legacy_ok = False
-                return [DMG] * 8, "Legacy GBC grayscale fallback: " + str(exc)
+                colors = simulated_lighting([DMG] * 8, stage)
+                return colors, "Legacy GBC grayscale fallback: " + str(exc)
         return palettes(self.root, self.loaded, stage, map_name)
 
     def refresh_palette(self):
@@ -3712,7 +3736,7 @@ class MapEditor:
             textvariable=self.stage,
             values=app.stage_choices(),
             state="readonly",
-            width=20
+            width=22
         )
         st.pack(side="left", padx=4)
         st.bind("<<ComboboxSelected>>", lambda e: self.refresh_palette())
