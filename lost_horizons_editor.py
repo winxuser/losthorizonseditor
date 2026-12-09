@@ -1132,7 +1132,7 @@ class App:
         w.option_add("*TCombobox*Listbox.selectBackground", "#435065")
         top = ttk.Frame(w, padding=8)
         top.pack(fill="x")
-        ttk.Label(top, text="METATILE STUDIO", font=("TkDefaultFont", 16, "bold")).pack(side="left", padx=8)
+        ttk.Label(top, text="TILESET EDITOR" if isinstance(self, TilesetEditor) else "METATILE STUDIO", font=("TkDefaultFont", 16, "bold")).pack(side="left", padx=8)
         for label, fn in [
             ("Editors", self.close),
             ("Project", self.project),
@@ -1255,6 +1255,8 @@ class App:
             c.pack(pady=6)
             c.bind("<Button-1>", lambda e, b=b: self.pick_tile(e, b))
             self.banks.append(c)
+        if isinstance(self, TilesetEditor):
+            ttk.Button(right, text="Edit selected tile pixels…", command=self.edit_tile_pixels).pack(fill="x", pady=3)
         self.legacy_button = ttk.Button(
             right,
             text="Edit selected tile palette…",
@@ -7812,6 +7814,166 @@ class TownMapEditor:
         self.w.destroy()
 
 
+class TilesetEditor(App):
+    """The existing metatile workspace, with a source PNG pixel editor."""
+
+    def __init__(self, w, root):
+        super().__init__(w, root)
+
+    def setup(self):
+        super().setup()
+        self.w.title("Lost Horizons | Tileset Editor v0.0.29 | " + PROFILES[self.profile])
+
+    def edit_tile_pixels(self):
+        if not self.doc:
+            return
+        bank, tile = self.bank, self.tile
+        path = self.root / "gfx/tilesets" / (self.loaded + ("_bank1" if bank else "") + ".png")
+        try:
+            if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()):
+                raise ValueError("Unsafe graphics source path.")
+            raw = path.read_bytes()
+            width, height, original = read_sprite(raw)
+            if not 0 <= tile < min(96, width * height // 64):
+                raise ValueError("Select a tile that exists in the source PNG.")
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Tile graphics", str(exc), parent=self.w)
+            return
+        win = tk.Toplevel(self.w)
+        win.title(f"{path.name} | Tile {tile:02X}")
+        win.transient(self.w)
+        pixels = bytearray(original)
+        columns = width // 8
+        x0, y0 = tile % columns * 8, tile // columns * 8
+        offsets = [(y0 + y) * width + x0 + x for y in range(8) for x in range(8)]
+        old_tiles = self.tiles[bank][:]
+        undo, redo = [], []
+        ink = tk.IntVar(win, value=1)
+        mode = tk.StringVar(win, value="Pencil")
+        pal = self.colors[self.display_attr(tile, self.brush()) & 7]
+        canvas = tk.Canvas(win, width=256, height=256, highlightthickness=0)
+        canvas.pack(padx=12, pady=8)
+        buttons = ttk.Frame(win)
+        buttons.pack()
+        swatches = []
+
+        def draw():
+            canvas.delete("all")
+            for i, offset in enumerate(offsets):
+                x, y = i % 8 * 32, i // 8 * 32
+                canvas.create_rectangle(x, y, x+32, y+32, fill="#%02x%02x%02x" % tuple(pal[pixels[offset]]), outline="#777777")
+            for i, b in enumerate(swatches):
+                b.configure(relief="sunken" if i == ink.get() else "raised")
+            self.tiles[bank][tile] = tuple(pixels[o] for o in offsets)
+            self.redraw()
+
+        def choose(i):
+            ink.set(i)
+            draw()
+
+        for i, col in enumerate(pal):
+            b = tk.Button(buttons, text=str(i), bg="#%02x%02x%02x" % tuple(col),
+                          fg="black" if sum(col)>380 else "white", width=6,
+                          command=lambda i=i: choose(i))
+            b.pack(side="left", padx=2)
+            swatches.append(b)
+        tools = ttk.Frame(win)
+        tools.pack(pady=4)
+        for label in ("Pencil", "Eraser", "Fill", "Picker"):
+            ttk.Radiobutton(tools, text=label, variable=mode, value=label).pack(side="left")
+
+        def change(values):
+            before = bytes(pixels[o] for o in offsets)
+            if before == bytes(values):
+                return
+            undo.append(before)
+            redo.clear()
+            for o, v in zip(offsets, values):
+                pixels[o] = v
+            draw()
+
+        def paint(event, drag=False):
+            x, y = event.x // 32, event.y // 32
+            if not (0 <= x < 8 and 0 <= y < 8):
+                return
+            i = y*8+x
+            values = bytearray(pixels[o] for o in offsets)
+            if mode.get() == "Picker":
+                choose(values[i])
+                return
+            value = 0 if mode.get() == "Eraser" else ink.get()
+            if mode.get() == "Fill":
+                if drag or values[i] == value:
+                    return
+                target = values[i]
+                todo = [i]
+                while todo:
+                    j = todo.pop()
+                    if values[j] != target:
+                        continue
+                    values[j] = value
+                    if j%8: todo.append(j-1)
+                    if j%8 != 7: todo.append(j+1)
+                    if j>=8: todo.append(j-8)
+                    if j<56: todo.append(j+8)
+            else:
+                values[i] = value
+            change(values)
+
+        def history(back):
+            src, dst = (undo, redo) if back else (redo, undo)
+            if src:
+                dst.append(bytes(pixels[o] for o in offsets))
+                for o, v in zip(offsets, src.pop()):
+                    pixels[o] = v
+                draw()
+
+        def flip(vertical):
+            vals = [pixels[o] for o in offsets]
+            change([vals[(7-y if vertical else y)*8+(x if vertical else 7-x)] for y in range(8) for x in range(8)])
+
+        def copy():
+            self.pixel_clip = bytes(pixels[o] for o in offsets)
+
+        def paste():
+            if getattr(self, "pixel_clip", None) is not None:
+                change(self.pixel_clip)
+
+        def close():
+            if pixels != original and not messagebox.askyesno("Discard tile edits?", "Discard unsaved pixel changes?", parent=win):
+                return
+            self.tiles[bank] = old_tiles
+            self.redraw()
+            win.destroy()
+
+        def save():
+            try:
+                if pixels != original:
+                    write_resize({path: (raw, sprite_png(width, height, pixels))})
+                self.tiles[bank] = source_tiles(path)
+                self.redraw()
+                win.destroy()
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Save graphics", str(exc), parent=win)
+
+        canvas.bind("<Button-1>", paint)
+        canvas.bind("<B1-Motion>", lambda e: paint(e, True))
+        actions = ttk.Frame(win)
+        actions.pack(pady=4)
+        for label, fn in (("Undo", lambda: history(True)), ("Redo", lambda: history(False)),
+                          ("Copy", copy), ("Paste", paste), ("Flip H", lambda: flip(False)),
+                          ("Flip V", lambda: flip(True)), ("Clear", lambda: change(bytes(64)))):
+            ttk.Button(actions, text=label, command=fn).pack(side="left", padx=1)
+        ttk.Label(win, text="All blocks using this tile update in the preview. Save writes the source PNG.").pack(padx=8)
+        footer = ttk.Frame(win)
+        footer.pack(pady=8)
+        ttk.Button(footer, text="Save tile", command=save).pack(side="left", padx=4)
+        ttk.Button(footer, text="Cancel", command=close).pack(side="left", padx=4)
+        win.protocol("WM_DELETE_WINDOW", close)
+        draw()
+        modal_grab(win)
+
+
 def editor_dialog(w, root, profile):
     win = tk.Toplevel(w)
     win.title("Lost Horizons Studio v0.0.29")
@@ -7827,6 +7989,7 @@ def editor_dialog(w, root, profile):
 
     for name, label, enabled in (
         ("map", "Map Editor", True),
+        ("tileset", "Tileset Editor", True),
         ("sprites", "Sprite Editor", profile in ("vanilla", "yellow", "gbc", "attributes")),
         ("palette", "Palette Editor (retail: assignments only)" if profile in ("vanilla", "yellow") else "Palette Editor", profile in ("gbc", "attributes")),
         ("town", "Town Map Editor (Nihon)" if profile == "attributes" else "Town Map Editor", True),
@@ -7859,6 +8022,8 @@ def launch_studio():
         w.withdraw()
         if selected == "map":
             editor = App(window, root)
+        elif selected == "tileset":
+            editor = TilesetEditor(window, root)
         elif selected == "palette":
             editor = PaletteEditor(window, root)
         elif selected == "town":
