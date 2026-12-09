@@ -6,6 +6,7 @@ from PIL import Image, ImageTk, ImageDraw
 from collections import Counter
 import os, sys, time, shutil, re, subprocess
 import importlib
+import json
 import in_context_preview
 NAMES = "overworld reds_house mart forest reds_house gym pokecenter gym house gate gate underground gate ship ship_port cemetery interior cavern lobby mansion lab club facility plateau trashedhouse old_city west_city_ts birdon_ts font_ts hightech_ts kanto_ts north_city_ts south_city_ts tower traditional_house beach_house".split()
 STAGES = {
@@ -29,6 +30,156 @@ BG = "#202631"
 PANEL = "#2d3543"
 INK = "#e6eaf0"
 ACCENT = "#55c7ad"
+
+
+# Application preferences are separate from the disassembly.
+def settings_path():
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / "lost-horizons-studio" / "settings.json"
+
+
+def load_settings(path=None):
+    path = path or settings_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {**data, "theme": data.get("theme") if data.get("theme") in ("light", "dark") else "dark"}
+    except (OSError, ValueError):
+        pass
+    return {"theme": "dark"}
+
+
+def save_settings(data, path=None):
+    path = path or settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + "." + str(time.time_ns()) + ".tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+THEMES = {
+    "dark": ("#202631", "#2d3543", "#e6eaf0", "#55c7ad", "#435065", "#303b4a", "#9aa8ba"),
+    "light": ("#f5f6f8", "#e5e8ed", "#202631", "#16786a", "#c0d4e8", "#ffffff", "#697586"),
+}
+preferences = {"theme": "dark"}
+
+
+def apply_theme(root, theme):
+    global BG, PANEL, INK, ACCENT
+    old_panel = PANEL
+    BG, PANEL, INK, ACCENT, selection, field, muted = THEMES[theme]
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    style.configure(".", background=PANEL, foreground=INK, fieldbackground=field,
+                    selectbackground=selection, selectforeground=INK,
+                    bordercolor=muted, lightcolor=PANEL, darkcolor=PANEL,
+                    troughcolor=BG, insertcolor=INK)
+    style.configure("TButton", padding=5)
+    style.map("TButton", background=[("active", selection)],
+              foreground=[("disabled", muted), ("!disabled", INK)])
+    for name in ("TCombobox", "TEntry", "TSpinbox"):
+        style.configure(name, foreground=INK, fieldbackground=field, arrowcolor=INK)
+        style.map(name, foreground=[("disabled", muted), ("readonly", INK), ("!disabled", INK)],
+                  fieldbackground=[("disabled", PANEL), ("readonly", field), ("!disabled", field)])
+    for name in ("TCheckbutton", "TRadiobutton"):
+        style.map(name, background=[("active", PANEL)], foreground=[("disabled", muted)])
+    style.configure("Treeview", background=field, fieldbackground=field, foreground=INK)
+    style.map("Treeview", background=[("selected", selection)], foreground=[("selected", INK)])
+    style.configure("Treeview.Heading", background=PANEL, foreground=INK)
+    style.map("Treeview.Heading", background=[("active", selection)])
+    for klass, options in {
+        "Toplevel": {"background": BG},
+        "Frame": {"background": PANEL},
+        "Canvas": {"background": BG},
+        "Listbox": {"background": field, "foreground": INK, "selectBackground": selection, "selectForeground": INK},
+        "Text": {"background": field, "foreground": INK, "insertBackground": INK, "selectBackground": selection, "selectForeground": INK},
+        "Entry": {"background": field, "foreground": INK, "insertBackground": INK},
+        "Label": {"background": PANEL, "foreground": INK},
+        "Button": {"background": PANEL, "foreground": INK, "activeBackground": selection, "activeForeground": INK},
+        "Menu": {"background": PANEL, "foreground": INK, "activeBackground": selection, "activeForeground": INK},
+    }.items():
+        for key, value in options.items():
+            root.option_add("*" + klass + "." + key, value)
+    for key, val in (("foreground", INK), ("background", field),
+                     ("selectForeground", INK), ("selectBackground", selection)):
+        root.option_add("*TCombobox*Listbox." + key, val)
+
+    def update(widget):
+        klass = widget.winfo_class()
+        if isinstance(widget, (tk.Tk, tk.Toplevel)):
+            widget.configure(background=BG)
+        elif klass == "Canvas":
+            if widget.cget("background") == old_panel:
+                widget.configure(background=PANEL)
+            else:
+                widget.configure(background=BG)
+            for item in widget.find_withtag("theme_text"):
+                widget.itemconfigure(item, fill=INK)
+            for item in widget.find_withtag("theme_accent"):
+                widget.itemconfigure(item, outline=ACCENT)
+        elif klass in ("Listbox", "Text", "Entry"):
+            opts = dict(background=field, foreground=INK, selectbackground=selection, selectforeground=INK)
+            if klass != "Listbox":
+                opts["insertbackground"] = INK
+            widget.configure(**opts)
+        elif klass in ("Frame", "Label", "Menu"):
+            widget.configure(background=PANEL)
+            if klass != "Frame":
+                widget.configure(foreground=INK)
+            if klass == "Menu":
+                widget.configure(activebackground=selection, activeforeground=INK)
+        elif klass == "Button" and widget.cget("image"):
+            # Image buttons use the UI theme; colour swatch buttons retain their RGB.
+            widget.configure(background=PANEL, foreground=INK, activebackground=selection, activeforeground=INK)
+        for child in widget.winfo_children():
+            update(child)
+    update(root)
+
+
+def settings_dialog(parent):
+    root = parent._root()
+    previous = parent.grab_current()
+    win = tk.Toplevel(parent)
+    win.title("Settings")
+    win.transient(parent)
+    win.resizable(False, False)
+    panel = ttk.Frame(win, padding=20)
+    panel.pack(fill="both", expand=True)
+    ttk.Label(panel, text="Appearance", font=("TkDefaultFont", 14, "bold")).pack(anchor="w", pady=(0, 8))
+    choice = tk.StringVar(win, value=preferences["theme"])
+
+    def change():
+        updated = dict(preferences, theme=choice.get())
+        try:
+            save_settings(updated)
+        except OSError as exc:
+            choice.set(preferences["theme"])
+            messagebox.showerror("Settings", str(exc), parent=win)
+            return
+        preferences.update(updated)
+        apply_theme(root, choice.get())
+
+    for label, value in (("Light mode", "light"), ("Dark mode", "dark")):
+        ttk.Radiobutton(panel, text=label, value=value, variable=choice, command=change).pack(anchor="w", pady=4)
+    ttk.Label(panel, text="Applies to all editors. Game graphics and palettes are unchanged.").pack(pady=8)
+    ttk.Button(panel, text="Done", command=win.destroy).pack(anchor="e")
+    modal_grab(win)
+    parent.wait_window(win)
+    if previous is not None and previous.winfo_exists():
+        previous.grab_set()
+
+
+def settings_menu(window):
+    menu = tk.Menu(window, tearoff=False)
+    menu.add_command(label="Settings", command=lambda: settings_dialog(window))
+    window.configure(menu=menu)
+    window.bind("<Control-comma>", lambda _: settings_dialog(window))
 
 
 def modal_grab(win):
@@ -164,6 +315,7 @@ def project_dialog(parent, root):
         for key, label in PROFILES.items():
             ttk.Button(panel, text=label, width=46,
                        command=lambda key=key: choose_folder(key)).pack(fill="x", pady=4)
+        ttk.Button(panel, text="Settings", command=lambda: settings_dialog(win)).pack(fill="x", pady=4)
         ttk.Button(panel, text="Cancel", command=win.destroy).pack(pady=(14, 0))
 
     def choose_folder(profile):
@@ -1107,29 +1259,7 @@ class App:
         w.title("Lost Horizons | Metatile Studio v0.0.29")
         w.geometry("1250x800")
         w.minsize(1050, 650)
-        w.configure(bg=BG)
-        s = ttk.Style()
-        s.theme_use("clam")
-        s.configure(".", background=PANEL, foreground=INK, fieldbackground=BG)
-        s.configure("TButton", padding=5)
-        s.map("TButton", background=[("active", "#435065")])
-        # Keep combobox text readable in all states, including readonly on Linux.
-        s.configure(
-            "TCombobox",
-            foreground="#111111",
-            fieldbackground="#e4e4e4",
-            selectforeground="#ffffff",
-            selectbackground="#435065"
-        )
-        s.map(
-            "TCombobox",
-            foreground=[("disabled", "#777777"), ("readonly", "#111111"), ("!disabled", "#111111")],
-            fieldbackground=[("disabled", "#cccccc"), ("readonly", "#e4e4e4"), ("!disabled", "#e4e4e4")]
-        )
-        w.option_add("*TCombobox*Listbox.foreground", "#111111")
-        w.option_add("*TCombobox*Listbox.background", "#e4e4e4")
-        w.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
-        w.option_add("*TCombobox*Listbox.selectBackground", "#435065")
+        settings_menu(w)
         top = ttk.Frame(w, padding=8)
         top.pack(fill="x")
         ttk.Label(top, text="TILESET EDITOR" if isinstance(self, TilesetEditor) else "METATILE STUDIO", font=("TkDefaultFont", 16, "bold")).pack(side="left", padx=8)
@@ -1613,7 +1743,7 @@ class App:
             for j, (i, col) in enumerate(zip(ids, cols)):
                 x = j * 160
                 sw.create_rectangle(x + 6, 5, x + 154, 69, fill="#%02x%02x%02x" % col, outline=INK)
-                sw.create_text(x + 80, 83, text="RGB " + ",".join(map(str, doc.colors[i])), fill=INK)
+                sw.create_text(x + 80, 83, text="RGB " + ",".join(map(str, doc.colors[i])), fill=INK, tags=("theme_text",))
             pal = cols if len(cols) == 4 else [self.colors[6][0], * cols, self.colors[6][3]]
             for j in range(16):
                 k = self.block * 16 + j
@@ -1857,9 +1987,10 @@ class App:
                 x + size + 1,
                 y + size + 1,
                 outline=ACCENT if b == self.block else "#566070",
+                tags=("theme_accent",) if b == self.block else (),
                 width=2
             )
-            c.create_text(x + size // 2, y + size + 10, text=f"{b:02X}", fill=INK)
+            c.create_text(x + size // 2, y + size + 10, text=f"{b:02X}", fill=INK, tags=("theme_text",))
         c.configure(scrollregion=(0, 0, max(c.winfo_width(), pitch), ((n + cols - 1) // cols) * row))
         c.yview_moveto(pos)
 
@@ -1876,7 +2007,7 @@ class App:
                 c.create_line(0, i * 80, 320, i * 80, fill="#777")
         x = self.cell % 4 * 80
         y = self.cell // 4 * 80
-        c.create_rectangle(x + 1, y + 1, x + 79, y + 79, outline=ACCENT, width=3)
+        c.create_rectangle(x + 1, y + 1, x + 79, y + 79, outline=ACCENT, tags=("theme_accent",), width=3)
         k = self.block * 16 + self.cell
         self.title.set(f"BLOCK {self.block:02X} | CELL {self.cell:X} | TILE {self.doc.t[k]:02X}\nBANK {(self.doc.a[k]>>3)&1} | {LABELS[self.doc.a[k]&7]} | ATTR {self.doc.a[k]:02X}")
         if self.profile != "attributes":
@@ -1903,7 +2034,7 @@ class App:
                     self.gr
                 )
                 if b == self.bank and i == self.tile:
-                    c.create_rectangle(x, y, x + 19, y + 19, outline=ACCENT, width=2)
+                    c.create_rectangle(x, y, x + 19, y + 19, outline=ACCENT, tags=("theme_accent",), width=2)
         c = self.swatches
         c.delete("all")
         for i, pal in enumerate(self.colors):
@@ -1918,9 +2049,9 @@ class App:
                     fill="#%02x%02x%02x" % col,
                     outline=""
                 )
-            c.create_text(x + 38, y + 35, text=f"{i} {LABELS[i]}", fill=INK)
+            c.create_text(x + 38, y + 35, text=f"{i} {LABELS[i]}", fill=INK, tags=("theme_text",))
             if i == p:
-                c.create_rectangle(x, y, x + 78, y + 47, outline=ACCENT, width=2)
+                c.create_rectangle(x, y, x + 78, y + 47, outline=ACCENT, tags=("theme_accent",), width=2)
 
     def pick_block(self, e):
         if not self.doc:
@@ -3547,6 +3678,7 @@ class MapEditor:
         self.win.title("Lost Horizons | Map Editor")
         self.win.geometry("1100x760")
         self.win.transient(app.w)
+        settings_menu(self.win)
         top = ttk.Frame(self.win)
         top.pack(fill="x")
         self.name = tk.StringVar(value=app.map_preview.get() if app.map_preview.get() in catalog else next((n for n in catalog if catalog[n][3] == app.loaded), next(iter(catalog))))
@@ -3941,7 +4073,7 @@ class MapEditor:
                 c.xview_moveto(0)
                 c.yview_moveto(0)
             except(OSError, ValueError, KeyError, IndexError) as e:
-                c.create_text(10, 10, anchor="nw", text=str(e), fill=INK, width=380)
+                c.create_text(10, 10, anchor="nw", text=str(e), fill=INK, tags=("theme_text",), width=380)
             refresh()
 
         def pick(event, i):
@@ -4723,9 +4855,9 @@ class MapEditor:
             x = i % cols * pitch + 4
             y = i // cols * row + 4
             self.blocks.create_image(x, y, image=im, anchor="nw")
-            self.blocks.create_text(x + size // 2, y + size + 10, text=f"{i:02X}", fill=INK)
+            self.blocks.create_text(x + size // 2, y + size + 10, text=f"{i:02X}", fill=INK, tags=("theme_text",))
             if i == self.brush:
-                self.blocks.create_rectangle(x, y, x + size, y + size, outline=ACCENT, width=2)
+                self.blocks.create_rectangle(x, y, x + size, y + size, outline=ACCENT, tags=("theme_accent",), width=2)
         self.blocks.configure(scrollregion=(
             0,
             0,
@@ -4773,7 +4905,7 @@ class MapEditor:
                 (y2 + 1) * sz,
                 outline=ACCENT,
                 width=3,
-                tags="selection"
+                tags=("selection", "theme_accent")
             )
 
     def pick(self, e):
@@ -5907,6 +6039,7 @@ class SpriteEditor:
             self.palettes[f"SGB {i:02X} | {name or 'Palette'}"] = colors
         self.palettes.update(self.assignment_choices)
         self.palettes.update(self.overworld_choices)
+        settings_menu(w)
         w.title("Lost Horizons | Sprite Editor v0.0.29")
         w.geometry("1100x760")
         w.minsize(700, 480)
@@ -6015,7 +6148,7 @@ class SpriteEditor:
             ttk.Label(center, text="Existing palette assignments only; RGB colours are not edited.").pack(anchor="w", pady=5)
         viewport = ttk.Frame(center)
         viewport.pack(fill="both", expand=True)
-        self.canvas = tk.Canvas(viewport, bg="#202631", highlightthickness=0)
+        self.canvas = tk.Canvas(viewport, bg=BG, highlightthickness=0)
         sy = ttk.Scrollbar(viewport, orient="vertical", command=self.canvas.yview)
         sx = ttk.Scrollbar(viewport, orient="horizontal", command=self.canvas.xview)
         self.canvas.configure(xscrollcommand=sx.set, yscrollcommand=sy.set)
@@ -7017,6 +7150,7 @@ class PaletteEditor:
         self.gallery_images = []
         self.preview_name = tk.StringVar(value="")
         self.image = None
+        settings_menu(w)
         w.title("Lost Horizons | Palette Editor v0.0.29")
         w.geometry("900x650")
         w.minsize(650, 460)
@@ -7071,7 +7205,7 @@ class PaletteEditor:
         ttk.Label(right, textvariable=self.preview_name, wraplength=420).pack(anchor="w")
         gallery = ttk.Frame(right)
         gallery.pack(fill="both", expand=True)
-        self.preview = tk.Canvas(gallery, bg="#202631", highlightthickness=0, width=400, height=300)
+        self.preview = tk.Canvas(gallery, bg=BG, highlightthickness=0, width=400, height=300)
         scrollbar = ttk.Scrollbar(gallery, orient="vertical", command=self.preview.yview)
         self.preview.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side="right", fill="y")
@@ -7211,7 +7345,7 @@ class PaletteEditor:
                 x, y = (n % columns)*cell_w, (n // columns)*cell_h
                 self.preview.create_image(x+cell_w//2, y+55, image=photo)
                 label = f"{path.stem} ({path.parent.name})"
-                self.preview.create_text(x+cell_w//2, y+122, text=label, fill="white", width=cell_w-8)
+                self.preview.create_text(x+cell_w//2, y+122, text=label, fill=INK, tags=("theme_text",), width=cell_w-8)
             rows = (len(self.gallery_samples)+columns-1)//columns
             self.preview.configure(scrollregion=(0, 0, columns*cell_w, rows*cell_h))
             return
@@ -7546,6 +7680,7 @@ class TownMapEditor:
         self.graphics = [im.resize((24,24), Image.Resampling.NEAREST)
                          for im in town_map_graphics(root, self.profile)]
         self.images=[ImageTk.PhotoImage(im) for im in self.graphics]
+        settings_menu(w)
         w.title("Lost Horizons | Town Map Editor v0.0.29" + (" | Nihon" if self.profile == "attributes" else ""))
         w.geometry("1000x720")
         toolbar=ttk.Frame(w,padding=6)
@@ -7558,7 +7693,7 @@ class TownMapEditor:
         ttk.Checkbutton(toolbar,text="Markers visible",variable=self.show_markers,command=self.draw).pack(side="left")
         body=ttk.Frame(w,padding=8);body.pack(fill="both",expand=True)
         left=ttk.Frame(body);left.pack(side="left",fill="both",expand=True)
-        self.canvas=tk.Canvas(left,width=480,height=432,highlightthickness=0,bg="#202631")
+        self.canvas=tk.Canvas(left,width=480,height=432,highlightthickness=0,bg=BG)
         self.canvas.pack(anchor="nw")
         self.canvas.bind("<Button-1>",self.click)
         self.canvas.bind("<Button-3>",self.pick_map_tile)
@@ -7997,6 +8132,7 @@ def editor_dialog(w, root, profile):
     ):
         ttk.Button(win, text=label, command=lambda name=name: select(name),
                    state="normal" if enabled else "disabled").pack(fill="x", padx=24, pady=5)
+    ttk.Button(win, text="Settings", command=lambda: settings_dialog(win)).pack(pady=5)
     ttk.Button(win, text="Exit", command=win.destroy).pack(pady=12)
     modal_grab(win)
     w.wait_window(win)
@@ -8005,6 +8141,9 @@ def editor_dialog(w, root, profile):
 
 def launch_studio():
     w = tk.Tk()
+    preferences.update(load_settings())
+    apply_theme(w, preferences["theme"])
+    settings_menu(w)
     w.title("Lost Horizons Studio")
     w.geometry("420x110")
     ttk.Label(w, text="Lost Horizons Studio v0.0.29", font=("TkDefaultFont", 16, "bold")).pack(pady=20)
