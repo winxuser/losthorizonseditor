@@ -534,7 +534,7 @@ def simulated_lighting(colors, stage):
              for rgb in palette] for palette in colors]
 
 
-def palettes(root, name, stage, map_name=None):
+def palettes(root, name, stage, map_name=None, *, context_preview=False):
     folder = root / "color/data"
     constants = {}
     value = 0
@@ -552,7 +552,7 @@ def palettes(root, name, stage, map_name=None):
     offset = 0
     inside = False
     for line in lines:
-        if line == "MapPaletteSets:":
+        if line.rstrip(":") == "MapPaletteSets":
             inside = True
             continue
         if inside:
@@ -574,6 +574,8 @@ def palettes(root, name, stage, map_name=None):
         raise ValueError("Palette set does not contain eight entries")
     simulate = stage in GBC_LIGHTING and detect_profile(root) == "gbc"
     actual = "Day" if simulate else "Night" if name == "forest" else stage if name in OUTDOOR else "Day"
+    if context_preview and not simulate and stage in STAGES:
+        actual = stage
     if actual != "Day" and not (folder / ("map_palettes_" + actual.lower() + ".asm")).exists():
         actual = "Day"
     suffix = "" if actual == "Day" else "_" + actual.lower()
@@ -3639,7 +3641,7 @@ def reciprocal_warp_plan(root, source, source_xy, target, target_xy):
     return changes, a[4], b[4]
 
 
-def warp_preview(root, name, entry, profile, stage):
+def warp_preview(root, name, entry, profile, stage, *, context_preview=False):
     path, w, h, ts = entry
     base = root / "gfx/blocksets" / ts
     doc = Doc(tuple(base.with_suffix(ext) for ext in ((".bst", ".attr") if profile == "attributes" else (".bst",))))
@@ -3657,11 +3659,12 @@ def warp_preview(root, name, entry, profile, stage):
             elif stage.startswith("SGB palette "):
                 colors = [entries[int(stage.split()[2], 16)][1]] * 8
         else:
-            colors, _ = palettes(root, ts, stage, name)
+            colors, _ = palettes(root, ts, stage, name, context_preview=context_preview)
             if profile == "gbc":
                 attrs = legacy_tile_palettes(root, ts)
-    except(OSError, ValueError, KeyError, IndexError):
-        pass
+    except(OSError, ValueError, KeyError, IndexError) as exc:
+        if context_preview and profile not in ("vanilla", "yellow"):
+            raise ValueError("Map palette unavailable: " + str(exc)) from exc
     im = Image.new("RGB", (w * 32, h * 32))
     cache = {}
     for i, b in enumerate(path.read_bytes()):
@@ -6103,7 +6106,7 @@ class SpriteEditor:
             ("Import PNG", self.import_png), ("Export PNG", self.export_png), ("In-Context Preview", self.in_context_preview),
             ("Clean backups…", lambda: App.clean_backups(self)), ("Sprite Sets", self.sprite_sets)
         ):
-            ttk.Button(bar, text=label, command=action, state="disabled" if (self.profile == "attributes" and label == "Sprite Sets") or (self.profile in ("vanilla", "yellow") and label == "In-Context Preview") else "normal").pack(side="left", padx=3)
+            ttk.Button(bar, text=label, command=action, state="disabled" if (self.profile == "attributes" and label == "Sprite Sets") else "normal").pack(side="left", padx=3)
         tools = ttk.Frame(w, padding=(8, 0))
         tools.pack(fill="x")
         for label, action in (
@@ -6957,17 +6960,61 @@ class SpriteEditor:
 
     def in_context_preview(self):
         importlib.reload(in_context_preview)
+        root, profile = self.root, self.profile
+        entries = sgb_palette_entries(root) if profile in ("vanilla", "yellow") else []
+        if profile in ("vanilla", "yellow"):
+            stages = (["SGB Auto"] if entries else []) + ["DMG grayscale", "DMG green"]
+            stages += [f"SGB palette {i:02X} | {name or 'Palette'}" for i, (name, _) in enumerate(entries)]
+        elif profile == "gbc":
+            stages = ["Day"] + list(GBC_LIGHTING)
+        else:
+            stages = ["Day"] + [stage for stage in STAGES if stage != "Day" and
+                (root / "color/data" / ("map_palettes_" + stage.lower() + ".asm")).exists()]
+
+        sample = None
+        if self.path and sprite_category(root, self.path) == "Overworld":
+            sample = (self.path, self.width, self.height, bytes(self.pixels))
+
+        def sprite_palette(path, map_name, entry, stage):
+            try:
+                if profile in ("vanilla", "yellow"):
+                    if stage == "SGB Auto":
+                        index, _ = sgb_map_palette(root, entry[3], map_name, entries)
+                        return entries[index][1], "Map-dependent SGB preview (approximate)"
+                    if stage.startswith("SGB palette "):
+                        return entries[int(stage.split()[2], 16)][1], "Single SGB palette preview"
+                    return (DMG_GREEN if stage == "DMG green" else DMG), stage
+                if profile == "gbc":
+                    assignment = gbc_overworld_entry(root, path)
+                    symbol = assignment[3] if assignment else None
+                    if path == self.path and self.assigned.get() in self.overworld_choices:
+                        symbol = self.assigned.get()
+                    if not symbol and path.stem == "red":
+                        symbol = "SPR_PAL_ORANGE"
+                    colors = self.overworld_choices[symbol]
+                    return simulated_lighting([colors], stage)[0], symbol
+                assignments, symbols, rows = lh_overworld_data(root, path)
+                symbol = next(iter(assignments.values()))[3]
+                if path == self.path and self.ow_edits:
+                    symbol = next(iter(self.ow_edits.values()))
+                context = "Pokémon Center" if "pokecenter" in map_name.lower() else (
+                    "Cavern / Night" if entry[3] == "cavern" or stage.lower() in ("nite", "night") else "Normal")
+                key = (context, symbols[symbol])
+                values = self.ow_colors.get(key) if path == self.path else None
+                if values is None:
+                    values = rows[key][3]
+                return [tuple(v * 255 // 31 for v in values[i:i+3]) for i in range(0, 12, 3)], symbol + " | " + context
+            except (OSError, ValueError, KeyError, IndexError, StopIteration):
+                return DMG, "Sprite palette unavailable; grayscale fallback"
+
+        def context_map(root, name, entry, profile, stage):
+            return warp_preview(root, name, entry, profile, stage, context_preview=True)
 
         in_context_preview.open_preview(
-            self.root,
-            map_catalog,
-            warp_preview,
-            detect_profile,
-            read_sprite,
-            walking_frames,
-            gbc_overworld_choices
+            root, map_catalog, context_map, detect_profile, read_sprite,
+            walking_frames, gbc_overworld_choices, parent=self.w,
+            stages=stages, sample=sample, sprite_palette=sprite_palette
         )
-
 
     def close(self):
         if self.allow():
