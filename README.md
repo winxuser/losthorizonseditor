@@ -17,11 +17,8 @@ Unlike traditional binary ROM hacking tools, Lost Horizons Studio works directly
 
 The goal is to reduce the need to switch between multiple external tools and provide a central application for Pokémon Generation I development.
 
-<<<<<<< HEAD
-=======
 Please note, this toolkit has been built with AI.
 
->>>>>>> origin/main
 ## Supported disassemblies
 
 | Disassembly | Support |
