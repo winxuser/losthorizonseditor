@@ -72,7 +72,7 @@ def open_preview(
     zoom_spinbox = tk.Spinbox(
         zoom_frame,
         from_=1,
-        to=5,
+        to=8,
         width=3,
         justify="center"
     )
@@ -316,6 +316,15 @@ def open_preview(
             variable=time_value
         ).pack(side="left")
         
+    # Walking animation Tickbox
+    animation_var = tk.BooleanVar(value=True)  # Enabled by default
+    ttk.Checkbutton(
+        time_frame,
+        text="Animate Red",
+        variable=animation_var,
+        onvalue=True,
+        offvalue=False
+    ).pack(side="left", padx=(12, 0))
         
 
     canvas = tk.Canvas(
@@ -394,12 +403,16 @@ def open_preview(
             palette
         )
 
-        animation_frame[0] = (
-            animation_frame[0] + 1
-        ) % 4
+        if animation_var.get():
+            animation_frame[0] = (
+                animation_frame[0] + 1
+            ) % 4
+        else:
+            animation_frame[0] = 0
 
         win.after(250, animate)
 
+        
     animate()
     
     
