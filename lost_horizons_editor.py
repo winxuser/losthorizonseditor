@@ -7,7 +7,7 @@ from collections import Counter
 import os, sys, time, shutil, re, subprocess
 import importlib
 import in_context_preview
-NAMES = "overworld reds_house mart forest reds_house gym pokecenter gym house gate gate underground gate ship ship_port cemetery interior cavern lobby mansion lab club facility plateau trashedhouse old_city west_city_ts birdon_ts font_ts hightech_ts kanto_ts north_city_ts south_city_ts tower traditional_house".split()
+NAMES = "overworld reds_house mart forest reds_house gym pokecenter gym house gate gate underground gate ship ship_port cemetery interior cavern lobby mansion lab club facility plateau trashedhouse old_city west_city_ts birdon_ts font_ts hightech_ts kanto_ts north_city_ts south_city_ts tower traditional_house beach_house".split()
 STAGES = {
     "Day": "MapPalettes",
     "Morning": "MapPalettesMorning",
@@ -80,9 +80,10 @@ def source_tiles(path):
     return [tuple(levels[im.getpixel((x + dx, y + dy))] for dy in range(8) for dx in range(8))
         for y in range(0, h, 8) for x in range(0, w, 8)][:96]
 PROFILES = {
-    "vanilla": "Retail Red / Blue (DMG + SGB)",
-    "gbc": "pokered-gbc (tile palettes)",
-    "attributes": "pokered-gbc (tile attributes + bank 1)"
+    "vanilla": "Pokémon Red / Blue",
+    "yellow": "Pokémon Yellow",
+    "gbc": "PokéRed-GBC",
+    "attributes": "Lost Horizons (tile attributes + bank 1)"
 }
 
 
@@ -91,6 +92,11 @@ def detect_profile(root):
         return "attributes"
     if (root / "color").is_dir():
         return "gbc"
+    makefile = root / "Makefile"
+    if (root / "gfx/pikachu.asm").is_file() or (
+        makefile.is_file() and re.search(r"(?m)\bpokeyellow\.gbc\b", makefile.read_text(errors="replace"))
+    ):
+        return "yellow"
     return "vanilla"
 
 
@@ -112,50 +118,99 @@ def require_map_creation(root):
         raise ValueError("Map creation is available only for the Lost Horizons engine.")
 
 
+# Remember the last valid folder for each game during this session.
+project_folders = {}
+
+
+def validate_source_folder(folder, profile):
+    if not folder.is_dir():
+        raise ValueError("Select an existing disassembly folder.")
+    required = ("constants/map_constants.asm", "gfx/blocksets", "gfx/tilesets",
+                "data/maps/headers", "maps")
+    missing = [name for name in required if not (folder / name).exists()]
+    if missing or not any((folder / "gfx/blocksets").glob("*.bst")):
+        raise ValueError("Select the root of a source disassembly, not a ROM file or subfolder.\n"
+                         + ("Missing: " + ", ".join(missing) if missing else "No blocksets found."))
+    detected = detect_profile(folder)
+    if detected != profile:
+        raise ValueError(f"Selected game: {PROFILES[profile]}\n"
+                         f"Detected project: {PROFILES[detected]}\n"
+                         "Choose the correct folder or go back and change the game.")
+
+
 def project_dialog(parent, root):
     win = tk.Toplevel(parent)
-    win.title("Open project")
+    win.title("Choose game")
     win.transient(parent)
-    path = tk.StringVar(value=str(root))
-    profile = tk.StringVar(value=detect_profile(root))
+    win.resizable(False, False)
+    panel = ttk.Frame(win, padding=24)
+    panel.pack(fill="both", expand=True)
     result = []
-    ttk.Label(
-        win,
-        text="Choose source project and engine format",
-        font=("TkDefaultFont", 14, "bold")
-    ).pack(padx=16, pady=12)
-    row = ttk.Frame(win)
-    row.pack(fill="x", padx=16)
-    ttk.Entry(row, textvariable=path, width=55).pack(side="left", fill="x", expand=True)
+    path = tk.StringVar()
+    selected = None
 
-    def browse():
-        folder = filedialog.askdirectory(parent=win, initialdir=path.get())
-        if folder:
-            path.set(folder)
-            profile.set(detect_profile(Path(folder)))
-    ttk.Button(row, text="Browse…", command=browse).pack(side="left")
-    for key, label in PROFILES.items():
-        ttk.Radiobutton(win, text=label, variable=profile, value=key).pack(anchor="w", padx=16, pady=5)
+    def clear():
+        for widget in panel.winfo_children():
+            widget.destroy()
+
+    def heading(title, subtitle):
+        ttk.Label(panel, text=title, font=("TkDefaultFont", 16, "bold")).pack(pady=(0, 6))
+        ttk.Label(panel, text=subtitle).pack(pady=(0, 16))
+
+    def choose_game():
+        clear()
+        win.title("Choose game")
+        heading("Choose your game", "Step 1 of 3 — Select a disassembly format")
+        for key, label in PROFILES.items():
+            ttk.Button(panel, text=label, width=46,
+                       command=lambda key=key: choose_folder(key)).pack(fill="x", pady=4)
+        ttk.Button(panel, text="Cancel", command=win.destroy).pack(pady=(14, 0))
+
+    def choose_folder(profile):
+        nonlocal selected
+        selected = profile
+        clear()
+        win.title("Choose source folder")
+        heading(PROFILES[profile], "Step 2 of 3 — Select the source disassembly")
+        initial = project_folders.get(profile)
+        if initial is None and (root / "gfx/blocksets").is_dir() and detect_profile(root) == profile:
+            initial = root
+        path.set(str(initial or ""))
+
+        def browse():
+            current = Path(path.get()).expanduser() if path.get() else root
+            if not current.is_dir():
+                current = Path.home()
+            folder = filedialog.askdirectory(parent=win, initialdir=str(current), mustexist=True)
+            if folder:
+                path.set(folder)
+
+        row = ttk.Frame(panel)
+        row.pack(fill="x", pady=(0, 8))
+        entry = ttk.Entry(row, textvariable=path, width=48)
+        entry.pack(side="left", expand=True, fill="x")
+        ttk.Button(row, text="Browse…", command=browse).pack(side="left", padx=(6, 0))
+        ttk.Label(panel, text="Choose the folder containing constants, gfx, data and maps.").pack()
+        buttons = ttk.Frame(panel)
+        buttons.pack(fill="x", pady=(16, 0))
+        ttk.Button(buttons, text="Back", command=choose_game).pack(side="left")
+        ttk.Button(buttons, text="Open project", command=accept).pack(side="right")
+        entry.bind("<Return>", lambda event: accept())
 
     def accept():
-        folder = Path(path.get()).expanduser().resolve()
-        if not any((folder / "gfx/blocksets").glob("*.bst")):
-            messagebox.showerror(
-                "Project",
-                "Select a source checkout containing gfx/blocksets/*.bst.",
-                parent=win
-            )
+        try:
+            if not path.get().strip():
+                raise ValueError("Choose a source disassembly folder first.")
+            folder = Path(path.get()).expanduser().resolve()
+            validate_source_folder(folder, selected)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Project", str(exc), parent=win)
             return
-        if detect_profile(folder) != profile.get():
-            messagebox.showerror(
-                "Project",
-                "Selected format does not match the detected source layout. Check the folder and format.",
-                parent=win
-            )
-            return
-        result.append((folder, profile.get()))
+        project_folders[selected] = folder
+        result.append((folder, selected))
         win.destroy()
-    ttk.Button(win, text="Open project", command=accept).pack(pady=12)
+
+    choose_game()
     modal_grab(win)
     parent.wait_window(win)
     return result[0] if result else None
@@ -246,7 +301,7 @@ class RGBPaletteSource:
 
 
 def rgb_sources(root, profile):
-    if profile == "vanilla":
+    if profile in ("vanilla", "yellow"):
         p = root / "data/sgb/sgb_palettes.asm"
         return [(p, "sgb")] if p.is_file() else []
     folder = root / "color/data"
@@ -460,7 +515,7 @@ def render(tiles, t, a, p, scale):
         pix = tiles[bank][t]
         im.putdata([p[a & 7][pix[(7 - y if a & 64 else y) * 8 + (7 - x if a & 32 else x)]] for y in range(8) for x in range(8)])
     return im.resize((8 * scale, 8 * scale), Image.Resampling.NEAREST)
-TILESET_IDS = "OVERWORLD REDS_HOUSE_1 MART FOREST REDS_HOUSE_2 DOJO POKECENTER GYM HOUSE FOREST_GATE MUSEUM UNDERGROUND GATE SHIP SHIP_PORT CEMETERY INTERIOR CAVERN LOBBY MANSION LAB CLUB FACILITY PLATEAU TRASHEDHOUSE OLD_CITY_TS WEST_CITY_TS BIRDON_TS FONT_TS HIGH_TECH_TS KANTO_TS NORTH_CITY_TS SOUTH_CITY_TS TOWER TRADITIONAL_HOUSE".split()
+TILESET_IDS = "OVERWORLD REDS_HOUSE_1 MART FOREST REDS_HOUSE_2 DOJO POKECENTER GYM HOUSE FOREST_GATE MUSEUM UNDERGROUND GATE SHIP SHIP_PORT CEMETERY INTERIOR CAVERN LOBBY MANSION LAB CLUB FACILITY PLATEAU TRASHEDHOUSE OLD_CITY_TS WEST_CITY_TS BIRDON_TS FONT_TS HIGH_TECH_TS KANTO_TS NORTH_CITY_TS SOUTH_CITY_TS TOWER TRADITIONAL_HOUSE BEACH_HOUSE".split()
 
 
 def map_ids(root):
@@ -1049,7 +1104,7 @@ class App:
         self.status = tk.StringVar()
         self.title = tk.StringVar()
         self.grid = tk.BooleanVar(value=True)
-        w.title("Lost Horizons | Metatile Studio v0.0.26")
+        w.title("Lost Horizons | Metatile Studio v0.0.27")
         w.geometry("1250x800")
         w.minsize(1050, 650)
         w.configure(bg=BG)
@@ -1231,10 +1286,10 @@ class App:
     def setup(self):
         for button in self.creation_buttons:
             button.configure(state="normal" if map_creation_allowed(self.root) else "disabled")
-        self.sgb_entries = sgb_palette_entries(self.root) if self.profile == "vanilla" else []
+        self.sgb_entries = sgb_palette_entries(self.root) if self.profile in ("vanilla", "yellow") else []
         self.sgb = [colors for _, colors in self.sgb_entries]
         self.legacy_button.configure(state="normal" if self.profile == "gbc" else "disabled")
-        self.rgb_button.configure(state="disabled" if self.profile == "vanilla" else "normal")
+        self.rgb_button.configure(state="disabled" if self.profile in ("vanilla", "yellow") else "normal")
         self.stage_combo["values"] = self.stage_choices()
         self.stage.set(self.stage_choices()[0])
         self.bank = 0
@@ -1246,7 +1301,7 @@ class App:
             widget.configure(state="normal" if self.profile == "attributes" else "disabled")
         for v in self.flags:
             v.set(False)
-        self.w.title("Lost Horizons | Metatile Studio v0.0.26 | " + PROFILES[self.profile])
+        self.w.title("Lost Horizons | Metatile Studio v0.0.27 | " + PROFILES[self.profile])
         self.bank_labels[1].configure(text="VRAM BANK 1   |   96 tiles" if self.profile == "attributes" else "VRAM BANK 1   |   unavailable")
         names = sorted(p.stem for p in (self.root / "gfx/blocksets").glob("*.bst") if self.profile != "attributes" or p.with_suffix(".attr").exists())
         self.combo["values"] = names
@@ -1471,12 +1526,12 @@ class App:
         self.map_preview.set("Base tileset")
 
     def stage_choices(self):
-        if self.profile == "vanilla":
+        if self.profile in ("vanilla", "yellow"):
             return (["SGB Auto"] if self.sgb else []) + ["DMG grayscale", "DMG green"] + [f"SGB palette {i:02X}" + (f" | {name}" if name else "") for i, (name, _) in enumerate(self.sgb_entries)]
         return ["Day"] + [stage for stage in STAGES if stage != "Day" and (self.root / "color/data" / ("map_palettes_" + stage.lower() + ".asm")).exists()]
 
     def preview_colors(self, stage, map_name=None):
-        if self.profile == "vanilla":
+        if self.profile in ("vanilla", "yellow"):
             if stage == "SGB Auto":
                 try:
                     i, reason = sgb_map_palette(self.root, self.loaded, map_name, self.sgb_entries)
@@ -1511,7 +1566,7 @@ class App:
         self.redraw()
 
     def rgb_editor(self):
-        if self.profile == "vanilla" or not self.doc:
+        if self.profile in ("vanilla", "yellow") or not self.doc:
             return
         sources = rgb_sources(self.root, self.profile)
         if not sources:
@@ -1597,7 +1652,7 @@ class App:
             try:
                 doc.save()
                 load(state["file"])
-                if self.profile == "vanilla":
+                if self.profile in ("vanilla", "yellow"):
                     self.sgb_entries = sgb_palette_entries(self.root)
                     self.sgb = [c for _, c in self.sgb_entries]
                     self.stage_combo["values"] = self.stage_choices()
@@ -3435,7 +3490,7 @@ def warp_preview(root, name, entry, profile, stage):
     colors = [DMG] * 8
     attrs = []
     try:
-        if profile == "vanilla":
+        if profile in ("vanilla", "yellow"):
             entries = sgb_palette_entries(root)
             if stage == "SGB Auto":
                 i, _ = sgb_map_palette(root, ts, name, entries)
@@ -4903,7 +4958,10 @@ class MapEditor:
 def sprite_paths(root):
     """Find editable source PNGs, not generated 2bpp or compressed files."""
     paths = []
-    for folder in ("gfx/sprites", "gfx/pokemon", "gfx/pics", "gfx/trainers", "gfx/gstrainers"):
+    folders = ("gfx/sprites", "gfx/pokemon", "gfx/pics", "gfx/trainers", "gfx/gstrainers")
+    if detect_profile(root) == "yellow":
+        folders += ("gfx/pikachu", "gfx/surfing_pikachu", "gfx/player")
+    for folder in folders:
         base = root / folder
         if base.is_dir():
             paths.extend(p for p in base.rglob("*.png")
@@ -5824,11 +5882,11 @@ class SpriteEditor:
         self.assignment_choices = self.battle_choices
         self.palette = tk.StringVar(value="DMG grayscale")
         self.palettes = {"DMG grayscale": DMG, "DMG green": DMG_GREEN}
-        for i, (name, colors) in enumerate(sgb_palette_entries(root) if self.profile == "vanilla" else []):
+        for i, (name, colors) in enumerate(sgb_palette_entries(root) if self.profile in ("vanilla", "yellow") else []):
             self.palettes[f"SGB {i:02X} | {name or 'Palette'}"] = colors
         self.palettes.update(self.assignment_choices)
         self.palettes.update(self.overworld_choices)
-        w.title("Lost Horizons | Sprite Editor v0.0.26")
+        w.title("Lost Horizons | Sprite Editor v0.0.27")
         w.geometry("1100x760")
         w.minsize(700, 480)
         bar = ttk.Frame(w, padding=8)
@@ -5836,10 +5894,10 @@ class SpriteEditor:
         for label, action in (
             ("Editors", self.close), ("Save all", self.save),
             ("Undo", lambda: self.history(False)), ("Redo", lambda: self.history(True)),
-            ("Import PNG", self.import_png), ("Export PNG", self.export_png),("In-Context Preview", self.in_context_preview),
+            ("Import PNG", self.import_png), ("Export PNG", self.export_png), ("In-Context Preview", self.in_context_preview),
             ("Clean backups…", lambda: App.clean_backups(self)), ("Sprite Sets", self.sprite_sets)
         ):
-            ttk.Button(bar, text=label, command=action, state="disabled" if self.profile == "attributes" and label == "Sprite Sets" else "normal").pack(side="left", padx=3)
+            ttk.Button(bar, text=label, command=action, state="disabled" if (self.profile == "attributes" and label == "Sprite Sets") or (self.profile in ("vanilla", "yellow") and label == "In-Context Preview") else "normal").pack(side="left", padx=3)
         tools = ttk.Frame(w, padding=(8, 0))
         tools.pack(fill="x")
         for label, action in (
@@ -6433,11 +6491,11 @@ class SpriteEditor:
                 self.assigned.set(original)
                 self.palette.set(original)
                 self.assignment_box.configure(state="readonly")
-                if category == "Trainers" and self.profile == "vanilla":
+                if category == "Trainers" and self.profile in ("vanilla", "yellow"):
                     self.assignment_status.set(f"{original}: shared by battle trainers, not individual sprites.")
                 else:
                     self.assignment_status.set(f"{species}: saved assignment {original}." + (" (example colour; varies by NPC)" if original == "SPR_PAL_RANDOM" else ""))
-        elif category == "Overworld" and self.profile == "vanilla":
+        elif category == "Overworld" and self.profile in ("vanilla", "yellow"):
             self.assigned.set("Map-dependent")
             if "PAL_ROUTE" in self.palettes:
                 self.palette.set("PAL_ROUTE")
@@ -6597,7 +6655,7 @@ class SpriteEditor:
                         raise ValueError("Palette table path changed; reopen the project.")
                     changes[path] = change
             elif self.assignment_dirty():
-                if self.profile == "vanilla" and sprite_category(self.root, self.path) == "Trainers":
+                if self.profile in ("vanilla", "yellow") and sprite_category(self.root, self.path) == "Trainers":
                     if not messagebox.askyesno("Shared trainer palette",
                             "This changes the shared battle trainer palette for all trainers. Continue?",
                             parent=self.w):
@@ -6883,7 +6941,7 @@ class PaletteEditor:
         self.preview_mode = tk.StringVar(value="Automatic")
         self.preview_name = tk.StringVar(value="")
         self.image = None
-        w.title("Lost Horizons | Palette Editor v0.0.26")
+        w.title("Lost Horizons | Palette Editor v0.0.27")
         w.geometry("900x650")
         w.minsize(650, 460)
         top = ttk.Frame(w, padding=8)
@@ -7334,7 +7392,7 @@ class TownMapEditor:
         self.graphics = [im.resize((24,24), Image.Resampling.NEAREST)
                          for im in town_map_graphics(root, self.profile)]
         self.images=[ImageTk.PhotoImage(im) for im in self.graphics]
-        w.title("Lost Horizons | Town Map Editor v0.0.26" + (" | Nihon" if self.profile == "attributes" else ""))
+        w.title("Lost Horizons | Town Map Editor v0.0.27" + (" | Nihon" if self.profile == "attributes" else ""))
         w.geometry("1000x720")
         toolbar=ttk.Frame(w,padding=6)
         toolbar.pack(fill="x")
@@ -7444,7 +7502,7 @@ class TownMapEditor:
         swatches=tk.Frame(win);swatches.pack()
         buttons=[]
         def palette():
-            if self.profile=="vanilla":
+            if self.profile in ("vanilla", "yellow"):
                 return DMG
             palettes=dict(sgb_palette_entries(self.root))
             return palettes["PAL_TOWNMAP2" if tile.get()==(0x65 if self.profile=="attributes" else 5) else "PAL_TOWNMAP"]
@@ -7604,11 +7662,11 @@ class TownMapEditor:
 
 def editor_dialog(w, root, profile):
     win = tk.Toplevel(w)
-    win.title("Lost Horizons Studio v0.0.26")
+    win.title("Lost Horizons Studio v0.0.27")
     win.transient(w)
     result = []
     ttk.Label(win, text="What would you like to edit?", font=("TkDefaultFont", 16, "bold")).pack(padx=24, pady=14)
-    ttk.Label(win, text=PROFILES[profile]).pack()
+    ttk.Label(win, text="Step 3 of 3 — " + PROFILES[profile]).pack()
     ttk.Label(win, text=str(root)).pack(padx=24, pady=6)
 
     def select(name):
@@ -7617,10 +7675,10 @@ def editor_dialog(w, root, profile):
 
     for name, label, enabled in (
         ("map", "Map Editor", True),
-        ("sprites", "Sprite Editor", profile in ("vanilla", "gbc", "attributes")),
-        ("palette", "Palette Editor (disabled for vanilla)" if profile == "vanilla" else "Palette Editor", profile in ("gbc", "attributes")),
+        ("sprites", "Sprite Editor", profile in ("vanilla", "yellow", "gbc", "attributes")),
+        ("palette", "Palette Editor (retail: assignments only)" if profile in ("vanilla", "yellow") else "Palette Editor", profile in ("gbc", "attributes")),
         ("town", "Town Map Editor (Nihon)" if profile == "attributes" else "Town Map Editor", True),
-        ("project", "Change project", True)
+        ("project", "Back to game selection", True)
     ):
         ttk.Button(win, text=label, command=lambda name=name: select(name),
                    state="normal" if enabled else "disabled").pack(fill="x", padx=24, pady=5)
@@ -7634,7 +7692,7 @@ def launch_studio():
     w = tk.Tk()
     w.title("Lost Horizons Studio")
     w.geometry("420x110")
-    ttk.Label(w, text="Lost Horizons Studio v0.0.26", font=("TkDefaultFont", 16, "bold")).pack(pady=20)
+    ttk.Label(w, text="Lost Horizons Studio v0.0.27", font=("TkDefaultFont", 16, "bold")).pack(pady=20)
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     choice = project_dialog(w, root)
     while choice:
@@ -7643,7 +7701,7 @@ def launch_studio():
         if not selected:
             break
         if selected == "project":
-            choice = project_dialog(w, root)
+            choice = project_dialog(w, root) or (root, profile)
             continue
         window = tk.Toplevel(w)
         w.withdraw()
