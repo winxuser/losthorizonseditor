@@ -1,2 +1,225 @@
-# losthorizonseditor
-This is a AIO gen 1 pokemon toolkit to help people edit their game.
+# Lost Horizons Studio
+
+**An all-in-one Pokémon Generation I disassembly editing toolkit.**
+
+![Version](https://img.shields.io/badge/version-0.0.29-blue)
+![Status](https://img.shields.io/badge/status-in%20development-orange)
+![Python](https://img.shields.io/badge/Python-3-blue)
+![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
+
+## About
+
+Lost Horizons Studio is a graphical development toolkit designed to make editing Pokémon Generation I disassemblies easier and more accessible.
+
+Originally developed as an internal map editing tool for Pokémon Lost Horizons, the project has since grown into an integrated development environment featuring map, tileset, sprite, palette and town map editing.
+
+Unlike traditional binary ROM hacking tools, Lost Horizons Studio works directly with disassembly source files, allowing developers to make visual changes while maintaining control over their project's source code.
+
+The goal is to reduce the need to switch between multiple external tools and provide a central application for Pokémon Generation I development.
+
+Please note, this toolkit has been built with AI.
+
+## Supported disassemblies
+
+| Disassembly | Support |
+|---|---|
+| Pokémon Red and Blue (pret/pokered) | Supported |
+| Pokémon Yellow (pret/pokeyellow) | Supported |
+| PokéRed-GBC (dannye/pokered-gbc) | Supported |
+| Pokémon Lost Horizons | Custom engine support |
+
+Support may vary depending on the features and engine modifications present in each disassembly.
+
+## Features
+
+### Map Editor
+
+- Visual map editing.
+- Metatile placement and selection.
+- Map resizing.
+- Map connection editing.
+- Warp and object event editing.
+- Map duplication and deletion where supported.
+- Collision and walkability previews.
+- Map validation and block usage inspection.
+- Map creation for the Lost Horizons engine.
+- Day and night palette previews for compatible projects.
+
+### Tileset Editor
+
+- Individual 8×8 tile pixel editing.
+- 32×32 metatile editing.
+- Pencil, eraser, fill and colour picker tools.
+- Copy, paste and horizontal/vertical flipping.
+- Undo and redo functionality.
+- Collision permission editing.
+- Live metatile previews.
+- PNG graphics importing.
+- Direct source PNG saving.
+- Tile palette assignment editing for compatible engines.
+- VRAM Bank 0 and Bank 1 support for Lost Horizons.
+- GBC tile attribute editing, including supported flip and priority flags.
+
+### Sprite Editor
+
+- Pokémon front and back sprite editing.
+- Trainer and player sprite editing.
+- Overworld sprite editing.
+- Live pixel editing.
+- Pencil, eraser, fill and colour picker tools.
+- Copy, paste, flipping and undo/redo functionality.
+- PNG importing and exporting.
+- Sprite creation and deletion for supported disassemblies.
+- Walking animation previews.
+- Front and back sprite previews.
+- Existing in-game palette assignment editing.
+- Generation I and Generation II graphics selection where supported.
+- Overworld sprite set management.
+- Experimental in-context sprite previews.
+
+### Palette Editor
+
+- Game Boy Color RGB555 palette editing.
+- Pokémon and trainer palette editing.
+- Normal and shiny Pokémon palettes for Lost Horizons.
+- Custom RGB palette support.
+- Overworld and player palette editing.
+- Live sprite previews while modifying colours.
+- Preview multiple sprites affected by a shared palette.
+- Single-sprite and manual PNG preview modes.
+- Palette copying, pasting, resetting, undo and redo.
+- Direct access from the Sprite Editor.
+- Source-aware palette loading and saving.
+
+Original Red, Blue and Yellow projects retain their existing palette systems. Palette assignment editing is available where supported, without requiring changes to the original game engine.
+
+### Town Map Editor
+
+- Visual town map graphics editing.
+- Town map tile painting.
+- Location marker placement.
+- Location name editing.
+- Fly destination coordinate editing.
+- Individual town map tile pixel editing.
+- Direct saving to supported disassembly formats.
+
+### Application features
+
+- Unified game and editor selection interface.
+- Light and Dark themes.
+- Persistent application settings.
+- Automatic source file backups.
+- Built-in backup cleanup.
+- Source file validation.
+- Direct disassembly editing without modifying compiled ROMs.
+
+## Getting Started
+
+### Requirements
+
+- Python 3
+- Tkinter
+- Pillow
+- A supported Pokémon disassembly
+
+RGBDS and the appropriate build tools are also required if you intend to compile your modified game.
+
+### Installation
+
+Clone the repository:
+
+```bash
+git clone https://github.com/winxuser/losthorizonseditor.git
+cd losthorizonseditor
+```
+
+Install Pillow if it is not already installed:
+
+```bash
+python3 -m pip install Pillow
+```
+
+On Arch-based Linux distributions, including CachyOS, the dependencies can also be installed using:
+
+```bash
+sudo pacman -S python tk python-pillow
+```
+
+Launch the application:
+
+```bash
+python3 lost_horizons_editor.py
+```
+
+Keep `in_context_preview.py` in the same directory as the main editor script.
+
+### Using the Editor
+
+1. Launch Lost Horizons Studio.
+2. Select your game's disassembly format.
+3. Select the root folder of your disassembly.
+4. Choose the editor you wish to use.
+5. Make and save your changes.
+6. Rebuild your game using its normal build process.
+7. Test your changes in an emulator.
+
+## Development Status
+
+Lost Horizons Studio is currently in active development.
+
+**Current development version: v0.0.29**
+
+Many features have been tested directly against supported disassemblies and verified in-game. However, not every feature has been fully tested across every supported engine.
+
+Custom disassembly modifications may require additional compatibility work.
+
+It is strongly recommended that developers use Git or another version control system alongside the editor to protect their projects.
+
+## Future Development
+
+Planned improvements include:
+
+- Expanded tileset management.
+- Improved live map and sprite previews.
+- Additional source code validation.
+- Pokémon base stat editing.
+- Move and learnset editing.
+- Evolution editing.
+- Wild encounter editing.
+- Trainer party editing.
+- Item and shop editing.
+- Expanded event and script editing.
+- Additional application preferences.
+- Standalone Linux and Windows builds.
+- Improved compatibility with custom Generation I engines.
+
+## Contributing
+
+Contributions, suggestions, bug reports and compatibility improvements are welcome.
+
+When reporting an issue, please include:
+
+- The editor version.
+- The disassembly you are using.
+- The editor or feature affected.
+- Steps to reproduce the issue.
+- Screenshots or terminal output where applicable.
+
+## Credits
+
+- **winxuser/hellraiser** — Project creator and development.
+- **pret** — Pokémon Generation I disassembly projects.
+- **dannye** — PokéRed-GBC.
+- The Pokémon ROM hacking and disassembly community.
+
+## Disclaimer
+
+Lost Horizons Studio is an unofficial, fan-developed tool created for educational and ROM hacking purposes.
+
+This project is not affiliated with Nintendo, Game Freak or The Pokémon Company.
+
+No Pokémon ROM files are distributed with this toolkit. Users must supply their own compatible disassembly projects.
+
+---
+
+**Created by a ROM hacker, for ROM hackers.**
