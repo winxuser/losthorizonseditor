@@ -1104,7 +1104,7 @@ class App:
         self.status = tk.StringVar()
         self.title = tk.StringVar()
         self.grid = tk.BooleanVar(value=True)
-        w.title("Lost Horizons | Metatile Studio v0.0.28")
+        w.title("Lost Horizons | Metatile Studio v0.0.29")
         w.geometry("1250x800")
         w.minsize(1050, 650)
         w.configure(bg=BG)
@@ -1301,7 +1301,7 @@ class App:
             widget.configure(state="normal" if self.profile == "attributes" else "disabled")
         for v in self.flags:
             v.set(False)
-        self.w.title("Lost Horizons | Metatile Studio v0.0.28 | " + PROFILES[self.profile])
+        self.w.title("Lost Horizons | Metatile Studio v0.0.29 | " + PROFILES[self.profile])
         self.bank_labels[1].configure(text="VRAM BANK 1   |   96 tiles" if self.profile == "attributes" else "VRAM BANK 1   |   unavailable")
         names = sorted(p.stem for p in (self.root / "gfx/blocksets").glob("*.bst") if self.profile != "attributes" or p.with_suffix(".attr").exists())
         self.combo["values"] = names
@@ -5905,7 +5905,7 @@ class SpriteEditor:
             self.palettes[f"SGB {i:02X} | {name or 'Palette'}"] = colors
         self.palettes.update(self.assignment_choices)
         self.palettes.update(self.overworld_choices)
-        w.title("Lost Horizons | Sprite Editor v0.0.28")
+        w.title("Lost Horizons | Sprite Editor v0.0.29")
         w.geometry("1100x760")
         w.minsize(700, 480)
         bar = ttk.Frame(w, padding=8)
@@ -5992,6 +5992,9 @@ class SpriteEditor:
         self.assignment_box.pack(side="left", padx=5)
         self.assignment_box.bind("<<ComboboxSelected>>", self.assignment_changed)
         ttk.Label(center, textvariable=self.assignment_status).pack(anchor="w")
+        if self.profile in ("gbc", "attributes"):
+            ttk.Button(center, text="Open Palette Editor…", command=self.open_palette_editor).pack(anchor="w", pady=(3, 0))
+
         if self.profile == "attributes":
             row = ttk.Frame(center)
             row.pack(fill="x", pady=4)
@@ -6737,6 +6740,34 @@ class SpriteEditor:
             except (OSError, ValueError) as exc:
                 messagebox.showerror("Export sprite", str(exc), parent=self.w)
 
+    def open_palette_editor(self):
+        if self.profile not in ("gbc", "attributes"):
+            return
+        if bytes(self.pixels) != self.saved or self.assignment_dirty():
+            if not messagebox.askyesno("Save sprite first",
+                    "Save the current sprite and palette assignment before opening the Palette Editor?",
+                    parent=self.w) or not self.save():
+                return
+        selected = self.path
+        palette = self.assigned.get()
+        window = tk.Toplevel(self.w)
+        window.transient(self.w)
+        editor = PaletteEditor(window, self.root)
+        editor.focus_sprite(selected, palette)
+        modal_grab(window)
+        self.w.wait_window(window)
+        if self.profile == "gbc":
+            self.battle_choices = gbc_palette_choices(self.root)
+            self.overworld_choices = gbc_overworld_choices(self.root)
+            self.palettes.update(self.battle_choices)
+            self.palettes.update(self.overworld_choices)
+        else:
+            self.lh_presets = lh_presets(self.root)
+        self.preview_box.configure(values=list(self.palettes))
+        if self.path:
+            self.load_assignment()
+            self.draw()
+
     def in_context_preview(self):
         importlib.reload(in_context_preview)
 
@@ -6805,6 +6836,22 @@ def gbc_palette_preview_index(root):
             entry = gbc_battle_entry(root, path)
             if entry:
                 battle.setdefault(entry[3], []).append(path)
+            elif category == "Trainers":
+                if gbc_gen2(root) is False:
+                    table = (root / "data/pokemon/palettes.asm").read_text()
+                    match = re.search(r"(?ms)^IF GEN_2_GRAPHICS[^\n]*\n.*?^ELSE[^\n]*\n(.*?)^ENDC", table)
+                    if match:
+                        first = re.search(r"(?m)^\s*db\s+(PAL_\w+)", match[1])
+                        if first:
+                            battle.setdefault(first[1], []).append(path)
+                elif path.stem.lower() == "juggler":
+                    table = (root / "data/pokemon/palettes.asm").read_text()
+                    match = re.search(r"(?ms)^TrainerPalettes:[^\n]*\n(.*?)^ELSE", table)
+                    if match:
+                        rows = re.findall(r"(?m)^\s*db\s+(PAL_\w+)", match[1])
+                        if len(rows) == len(TRAINER_ORDER.split()):
+                            for slot in ("JUGGLER", "JUGGLER2"):
+                                battle.setdefault(rows[TRAINER_ORDER.split().index(slot)], []).append(path)
         elif category == "Overworld":
             entry = gbc_overworld_entry(root, path)
             if entry:
@@ -6963,10 +7010,12 @@ class PaletteEditor:
         self.manual_sample = None
         self.preview_paths = []
         self.preview_index = None
-        self.preview_mode = tk.StringVar(value="Automatic")
+        self.preview_mode = tk.StringVar(value="All affected sprites")
+        self.gallery_samples = {}
+        self.gallery_images = []
         self.preview_name = tk.StringVar(value="")
         self.image = None
-        w.title("Lost Horizons | Palette Editor v0.0.28")
+        w.title("Lost Horizons | Palette Editor v0.0.29")
         w.geometry("900x650")
         w.minsize(650, 460)
         top = ttk.Frame(w, padding=8)
@@ -7011,16 +7060,25 @@ class PaletteEditor:
         preview_controls.pack(fill="x", pady=(4, 2))
         ttk.Label(preview_controls, text="Sprite preview").pack(side="left")
         mode = ttk.Combobox(preview_controls, textvariable=self.preview_mode,
-                            values=("Automatic", "Manual PNG"), state="readonly", width=14)
+                            values=("All affected sprites", "Single sprite", "Manual PNG"), state="readonly", width=22)
         mode.pack(side="right")
         mode.bind("<<ComboboxSelected>>", lambda _: self.refresh_preview())
         self.preview_choice = ttk.Combobox(right, state="disabled")
         self.preview_choice.pack(fill="x", pady=4)
         self.preview_choice.bind("<<ComboboxSelected>>", self.choose_preview)
         ttk.Label(right, textvariable=self.preview_name, wraplength=420).pack(anchor="w")
-        self.preview = tk.Canvas(right, bg="#202631", highlightthickness=0, width=300, height=300)
-        self.preview.pack(fill="both", expand=True)
-        ttk.Label(right, text="Automatic: sprites using this palette. Manual PNG: choose any source image.").pack(anchor="w")
+        gallery = ttk.Frame(right)
+        gallery.pack(fill="both", expand=True)
+        self.preview = tk.Canvas(gallery, bg="#202631", highlightthickness=0, width=400, height=300)
+        scrollbar = ttk.Scrollbar(gallery, orient="vertical", command=self.preview.yview)
+        self.preview.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.preview.pack(side="left", fill="both", expand=True)
+        self.preview.bind("<Configure>", lambda _: self.draw_preview())
+        self.preview.bind("<MouseWheel>", lambda event: self.preview.yview_scroll(-1 if event.delta > 0 else 1, "units"))
+        self.preview.bind("<Button-4>", lambda _: self.preview.yview_scroll(-1, "units"))
+        self.preview.bind("<Button-5>", lambda _: self.preview.yview_scroll(1, "units"))
+        ttk.Label(right, text="All known sprite references to the selected palette; scroll to see more.").pack(anchor="w")
         ttk.Label(w, textvariable=self.status, wraplength=850).pack(fill="x", padx=12, pady=8)
         if errors:
             messagebox.showwarning("Skipped palette sources", "\n".join(errors), parent=w)
@@ -7059,6 +7117,8 @@ class PaletteEditor:
             return
         self.sample=None
         self.preview_paths=[]
+        self.gallery_samples={}
+        self.preview.yview_moveto(0)
         self.preview_choice.configure(values=(),state="disabled")
         self.preview_choice.set("")
         if self.preview_mode.get()=="Manual PNG":
@@ -7068,6 +7128,16 @@ class PaletteEditor:
             if self.preview_index is None:
                 self.preview_index=(lh_palette_preview_index if self.profile=="attributes" else gbc_palette_preview_index)(self.root)
             self.preview_paths=(lh_preview_candidates if self.profile=="attributes" else gbc_preview_candidates)(doc,self.group,self.preview_index)
+            self.preview_paths = sorted(set(self.preview_paths))
+            if self.preview_paths and self.preview_mode.get() == "All affected sprites":
+                for path in self.preview_paths:
+                    try:
+                        self.gallery_samples[path] = read_sprite(path.read_bytes())
+                    except (OSError, ValueError):
+                        continue
+                self.preview_name.set(f"{len(self.gallery_samples)} of {len(self.preview_paths)} matching sprites — live shared palette preview")
+                self.draw()
+                return
             if self.preview_paths:
                 self.preview_choice.configure(values=[str(p.relative_to(self.root)) for p in self.preview_paths],state="readonly")
                 self.preview_choice.current(0)
@@ -7114,7 +7184,36 @@ class PaletteEditor:
                              activebackground=col, relief="sunken" if i==self.index else "raised")
         for var, v in zip(self.channels, colors[self.index]):
             var.set(str(v))
+        self.draw_preview()
+        count = sum(d.colors!=d.original for d,_ in self.docs)
+        self.status.set(f"{count} modified source file(s). Shared palette colours affect every reference. RGB range: 0–31.")
+
+    def draw_preview(self):
+        doc = self.current()
+        if not doc:
+            return
+        colors = [doc.colors[i] for i in doc.groups[self.group]]
         self.preview.delete("all")
+        self.gallery_images = []
+        rgb = [tuple(round(v*255/31) for v in c) for c in colors]
+        if len(colors) == 4 and self.preview_mode.get() == "All affected sprites" and self.gallery_samples:
+            cell_w, cell_h = 132, 142
+            columns = max(1, self.preview.winfo_width() // cell_w)
+            for n, (path, sample) in enumerate(self.gallery_samples.items()):
+                width, height, pixels = sample
+                im = Image.new("RGB", (width, height))
+                im.putdata([rgb[i] for i in pixels])
+                scale = min(4, 104 / max(width, height))
+                photo = ImageTk.PhotoImage(im.resize((max(1, int(width*scale)), max(1, int(height*scale))), Image.Resampling.NEAREST))
+                self.gallery_images.append(photo)
+                x, y = (n % columns)*cell_w, (n // columns)*cell_h
+                self.preview.create_image(x+cell_w//2, y+55, image=photo)
+                label = f"{path.stem} ({path.parent.name})"
+                self.preview.create_text(x+cell_w//2, y+122, text=label, fill="white", width=cell_w-8)
+            rows = (len(self.gallery_samples)+columns-1)//columns
+            self.preview.configure(scrollregion=(0, 0, columns*cell_w, rows*cell_h))
+            return
+        self.preview.configure(scrollregion=(0, 0, max(300,self.preview.winfo_width()), max(300,self.preview.winfo_height())))
         if len(colors)==4 and self.sample:
             width,height,pixels = self.sample
             rgb = [tuple(round(v*255/31) for v in c) for c in colors]
@@ -7126,8 +7225,30 @@ class PaletteEditor:
         else:
             for i,c in enumerate(colors):
                 self.preview.create_rectangle(10+i*65,20,70+i*65,140,fill="#%02x%02x%02x"%tuple(round(v*255/31) for v in c),outline="")
-        count = sum(d.colors!=d.original for d,_ in self.docs)
-        self.status.set(f"{count} modified source file(s). Shared palette colours affect every reference. RGB range: 0–31.")
+
+    def focus_sprite(self, path, palette=""):
+        if not path or not self.docs:
+            return
+        if self.preview_index is None:
+            self.preview_index = (lh_palette_preview_index if self.profile == "attributes" else gbc_palette_preview_index)(self.root)
+        candidates = lh_preview_candidates if self.profile == "attributes" else gbc_preview_candidates
+        matches = []
+        for f, (doc, labels) in enumerate(self.docs):
+            for g in range(len(doc.groups)):
+                if path in candidates(doc, g, self.preview_index):
+                    name = doc.names[g]
+                    # Prefer the exact assigned palette, then normal context.
+                    exact = name == palette or name == "PAL_OW_" + palette.removeprefix("SPR_PAL_").replace("ORANGE", "RED")
+                    matches.append((not exact, f, g))
+        if matches:
+            _, f, g = min(matches)
+            self.source.current(f)
+            self.select_file()
+            self.group = g
+            self.listbox.selection_clear(0, "end")
+            self.listbox.selection_set(g)
+            self.listbox.see(g)
+            self.refresh_preview()
 
     def modify(self, values):
         doc = self.current()
@@ -7227,8 +7348,14 @@ class PaletteEditor:
             self.undo.clear()
             self.redo.clear()
             self.source.configure(values=[str(doc.path.relative_to(self.root)) for doc,_ in self.docs])
+            group = self.group
             self.source.current(min(self.file,len(self.docs)-1))
             self.select_file()
+            self.group = min(group, len(self.current().groups)-1)
+            self.listbox.selection_clear(0, "end")
+            self.listbox.selection_set(self.group)
+            self.listbox.see(self.group)
+            self.refresh_preview()
             return True
         except (OSError,ValueError) as exc:
             messagebox.showerror("Save palettes",str(exc),parent=self.w)
@@ -7417,7 +7544,7 @@ class TownMapEditor:
         self.graphics = [im.resize((24,24), Image.Resampling.NEAREST)
                          for im in town_map_graphics(root, self.profile)]
         self.images=[ImageTk.PhotoImage(im) for im in self.graphics]
-        w.title("Lost Horizons | Town Map Editor v0.0.28" + (" | Nihon" if self.profile == "attributes" else ""))
+        w.title("Lost Horizons | Town Map Editor v0.0.29" + (" | Nihon" if self.profile == "attributes" else ""))
         w.geometry("1000x720")
         toolbar=ttk.Frame(w,padding=6)
         toolbar.pack(fill="x")
@@ -7687,7 +7814,7 @@ class TownMapEditor:
 
 def editor_dialog(w, root, profile):
     win = tk.Toplevel(w)
-    win.title("Lost Horizons Studio v0.0.28")
+    win.title("Lost Horizons Studio v0.0.29")
     win.transient(w)
     result = []
     ttk.Label(win, text="What would you like to edit?", font=("TkDefaultFont", 16, "bold")).pack(padx=24, pady=14)
@@ -7717,7 +7844,7 @@ def launch_studio():
     w = tk.Tk()
     w.title("Lost Horizons Studio")
     w.geometry("420x110")
-    ttk.Label(w, text="Lost Horizons Studio v0.0.28", font=("TkDefaultFont", 16, "bold")).pack(pady=20)
+    ttk.Label(w, text="Lost Horizons Studio v0.0.29", font=("TkDefaultFont", 16, "bold")).pack(pady=20)
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     choice = project_dialog(w, root)
     while choice:
