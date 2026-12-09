@@ -5822,20 +5822,48 @@ def lh_trainer_pictures(root, pictures):
     return result
 
 
-def lh_dex_palette_row(raw, index, presets):
-    # The two tables are indexed directly by Dex number, including entry zero.
+def lh_indexed_palette_rows(raw, presets):
+    # RGBDS emits entries in physical source order. Comments do not set IDs.
     rows = []
-    for match in re.finditer(rb"(?m)^([ \t]*)([^;\r\n]+?)([ \t]*);([^\r\n]*)", raw):
-        code = match[2].decode("ascii").strip()
-        colors = lh_rgb(code)
-        if colors is None:
-            colors = presets.get(tuple(code.split()))
-        if colors is not None:
-            rows.append((match, colors))
-    if len(rows) != 256 or not 0 <= index < len(rows):
+    offset = 0
+    for line in raw.splitlines(keepends=True):
+        body, _, comment = line.partition(b";")
+        code = body.strip()
+        if code:
+            tokens = code.decode("ascii").split()
+            colors = lh_rgb(code.decode("ascii")) or presets.get(tuple(tokens))
+            if colors is not None:
+                start = offset + len(body) - len(body.lstrip())
+                rows.append(((start, start + len(code)), colors,
+                             comment.decode("ascii", errors="replace").strip()))
+            elif tokens[0] in ("RGB", "vanilla_palette", "vanilla_shiny_palette"):
+                raise ValueError("Unsupported palette row: " + code.decode("ascii"))
+        offset += len(line)
+    if len(rows) != 256:
+        raise ValueError(f"Expected 256 palette entries, found {len(rows)}")
+    return rows
+
+
+def lh_dex_palette_row(raw, index, presets):
+    try:
+        rows = lh_indexed_palette_rows(raw, presets)
+    except (ValueError, UnicodeError):
         return None
-    match, colors = rows[index]
-    return match.span(2), colors
+    if not 0 <= index < len(rows):
+        return None
+    span, colors, _ = rows[index]
+    return span, colors
+
+
+def lh_palette_names(root, trainer=False):
+    path = root / "constants" / ("trainer_constants.asm" if trainer else "pokedex_constants.asm")
+    if not path.is_file():
+        return {}
+    pattern = (r"(?m)^\s*trainer_const\s+(\w+)\s*;\s*\$([0-9a-fA-F]+)\b" if trainer
+               else r"(?m)^\s*const\s+DEX_(\w+)\s*;\s*(\d+)\b")
+    names = {int(m[2], 16 if trainer else 10): m[1]
+             for m in re.finditer(pattern, path.read_text())}
+    return names
 
 
 def lh_overworld_data(root, sprite):
@@ -7021,31 +7049,38 @@ def gbc_preview_candidates(doc, group, indexes):
 
 class LHPortraitPaletteSource:
     """A row may be a literal RGB palette or a shared preset invocation."""
-    def __init__(self, path, presets, sgb=False):
+    def __init__(self, path, presets, sgb=False, names=None):
         self.path = path
         self.raw = path.read_bytes()
         self.groups, self.colors, self.names, self.rows = [], [], [], []
-        for match in re.finditer(rb"(?m)^([ \t]*)([^;\r\n]+?)([ \t]*);([^\r\n]*)", self.raw):
-            code = match[2].decode("ascii").strip()
-            comment = match[4].decode("ascii", errors="replace").strip()
-            name = re.match(r"(PAL_\w+)\b" if sgb else r"(\d+)\s+(\w+)", comment)
-            if not name:
-                continue
-            rgb = lh_rgb(code) or presets.get(tuple(code.split()))
-            if rgb is None:
-                if not sgb:
-                    raise ValueError("Unsupported palette row: " + comment)
-                continue
-            if not sgb and int(name[1]) != len(self.groups):
-                raise ValueError("Palette rows are not in index order")
-            self.names.append(name[1] if sgb else name[2])
-            self.rows.append(match.span(2))
-            start = len(self.colors)
-            self.groups.append(list(range(start, start+4)))
-            self.colors.extend(tuple(rgb[i:i+3]) for i in range(0,12,3))
-        if not self.groups or (not sgb and len(self.groups)!=256):
+        names = names or {}
+        if not sgb:
+            for index, (span, rgb, comment) in enumerate(lh_indexed_palette_rows(self.raw, presets)):
+                label = re.match(r"(\d+)\s+(\w+)", comment)
+                # Prefer the actual constant. A stale comment must never
+                # change which species receives an edited palette.
+                name = names.get(index)
+                if name is None:
+                    name = label[2] if label and int(label[1]) == index else f"Entry {index:03d}"
+                self.add_row(span, rgb, name)
+        else:
+            for match in re.finditer(rb"(?m)^([ \t]*)([^;\r\n]+?)([ \t]*);([^\r\n]*)", self.raw):
+                code = match[2].decode("ascii").strip()
+                comment = match[4].decode("ascii", errors="replace").strip()
+                name = re.match(r"(PAL_\w+)\b", comment)
+                rgb = lh_rgb(code) or presets.get(tuple(code.split()))
+                if name and rgb is not None:
+                    self.add_row(match.span(2), rgb, name[1])
+        if not self.groups:
             raise ValueError("Expected a complete palette table")
         self.original = self.colors[:]
+
+    def add_row(self, span, rgb, name):
+        self.names.append(name)
+        self.rows.append(span)
+        start = len(self.colors)
+        self.groups.append(list(range(start, start+4)))
+        self.colors.extend(tuple(rgb[i:i+3]) for i in range(0,12,3))
 
     def replacement(self):
         raw = self.raw
@@ -7070,7 +7105,8 @@ def lh_palette_documents(root):
         if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
             continue
         try:
-            doc = LHPortraitPaletteSource(path, presets, title=="System / player")
+            doc = LHPortraitPaletteSource(path, presets, title=="System / player",
+                                           lh_palette_names(root, title=="Trainer") if title!="System / player" else None)
             labels = [f"{i:03d} | {title} | {name}" for i,name in enumerate(doc.names)]
             docs.append((doc, labels))
         except (OSError, UnicodeError, ValueError) as exc:
