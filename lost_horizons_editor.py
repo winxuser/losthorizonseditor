@@ -5,6 +5,8 @@ from pathlib import Path
 from PIL import Image, ImageTk, ImageDraw
 from collections import Counter
 import os, sys, time, shutil, re, subprocess
+import importlib
+import in_context_preview
 NAMES = "overworld reds_house mart forest reds_house gym pokecenter gym house gate gate underground gate ship ship_port cemetery interior cavern lobby mansion lab club facility plateau trashedhouse old_city west_city_ts birdon_ts font_ts hightech_ts kanto_ts north_city_ts south_city_ts tower traditional_house".split()
 STAGES = {
     "Day": "MapPalettes",
@@ -5834,7 +5836,7 @@ class SpriteEditor:
         for label, action in (
             ("Editors", self.close), ("Save all", self.save),
             ("Undo", lambda: self.history(False)), ("Redo", lambda: self.history(True)),
-            ("Import PNG", self.import_png), ("Export PNG", self.export_png),
+            ("Import PNG", self.import_png), ("Export PNG", self.export_png),("In-Context Preview", self.in_context_preview),
             ("Clean backups…", lambda: App.clean_backups(self)), ("Sprite Sets", self.sprite_sets)
         ):
             ttk.Button(bar, text=label, command=action, state="disabled" if self.profile == "attributes" and label == "Sprite Sets" else "normal").pack(side="left", padx=3)
@@ -6651,6 +6653,20 @@ class SpriteEditor:
                 target.write_bytes(sprite_png(self.width, self.height, self.pixels))
             except (OSError, ValueError) as exc:
                 messagebox.showerror("Export sprite", str(exc), parent=self.w)
+
+    def in_context_preview(self):
+        importlib.reload(in_context_preview)
+
+        in_context_preview.open_preview(
+            self.root,
+            map_catalog,
+            warp_preview,
+            detect_profile,
+            read_sprite,
+            walking_frames,
+            gbc_overworld_choices
+        )
+
 
     def close(self):
         if self.allow():
