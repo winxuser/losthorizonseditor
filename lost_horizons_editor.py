@@ -308,7 +308,7 @@ def rgb_sources(root, profile):
     return [(p, "roof" if p.name.startswith("roofpalettes") else "map") for p in sorted(folder.glob("*.asm")) if p.name.startswith(("map_palettes", "roofpalettes"))]
 
 
-def sgb_palette_entries(root):
+def sgb_palette_entries(root, table="SuperPalettes"):
     preferred = root / "data/sgb/sgb_palettes.asm"
     candidates = [preferred] + [p for p in sorted((root / "data").rglob("*.asm")) if p != preferred and "sgb" in str(p.relative_to(root)).lower() and "pal" in p.name.lower()]
     for path in candidates:
@@ -320,7 +320,7 @@ def sgb_palette_entries(root):
         for line in path.read_text().splitlines():
             code, _, comment = line.partition(";")
             code = code.strip()
-            if code.rstrip(":") == "SuperPalettes":
+            if code.rstrip(":") == table:
                 inside = True
                 continue
             if not inside:
@@ -1104,7 +1104,7 @@ class App:
         self.status = tk.StringVar()
         self.title = tk.StringVar()
         self.grid = tk.BooleanVar(value=True)
-        w.title("Lost Horizons | Metatile Studio v0.0.27")
+        w.title("Lost Horizons | Metatile Studio v0.0.28")
         w.geometry("1250x800")
         w.minsize(1050, 650)
         w.configure(bg=BG)
@@ -1301,7 +1301,7 @@ class App:
             widget.configure(state="normal" if self.profile == "attributes" else "disabled")
         for v in self.flags:
             v.set(False)
-        self.w.title("Lost Horizons | Metatile Studio v0.0.27 | " + PROFILES[self.profile])
+        self.w.title("Lost Horizons | Metatile Studio v0.0.28 | " + PROFILES[self.profile])
         self.bank_labels[1].configure(text="VRAM BANK 1   |   96 tiles" if self.profile == "attributes" else "VRAM BANK 1   |   unavailable")
         names = sorted(p.stem for p in (self.root / "gfx/blocksets").glob("*.bst") if self.profile != "attributes" or p.with_suffix(".attr").exists())
         self.combo["values"] = names
@@ -5275,7 +5275,26 @@ def pokemon_palette_choices(root):
     if not constants.is_file():
         return {}
     names = set(re.findall(r"(?m)^\s*const\s+(PAL_[A-Z0-9_]+)\b", constants.read_text()))
-    return {name: colors for name, colors in sgb_palette_entries(root) if name in names}
+    table = "CGBBasePalettes" if detect_profile(root) == "yellow" else "SuperPalettes"
+    entries = sgb_palette_entries(root, table)
+    return {name: colors for name, colors in entries if name in names}
+
+
+def yellow_fixed_sprite_palette(root, sprite):
+    """Preview fixed palette uses without inventing a writable assignment."""
+    if detect_profile(root) != "yellow":
+        return None
+    parts = sprite.relative_to(root).parts
+    if parts[:2] == ("gfx", "pikachu"):
+        return "PAL_PIKACHU_PORTRAIT", "Pikachu expression portrait palette (fixed by engine)"
+    if parts[:2] == ("gfx", "player"):
+        if sprite.stem == "redb":
+            entry = trainer_palette_entry(root)
+            if entry:
+                return entry[3], "Player battle portrait (shared battle palette)"
+        if sprite.stem in ("red", "redb", "shrink1", "shrink2"):
+            return "PAL_MEWMON", "Player portrait (generic / trainer card palette)"
+    return None
 
 
 def pokemon_palette_change(entry, palette, choices):
@@ -5886,7 +5905,7 @@ class SpriteEditor:
             self.palettes[f"SGB {i:02X} | {name or 'Palette'}"] = colors
         self.palettes.update(self.assignment_choices)
         self.palettes.update(self.overworld_choices)
-        w.title("Lost Horizons | Sprite Editor v0.0.27")
+        w.title("Lost Horizons | Sprite Editor v0.0.28")
         w.geometry("1100x760")
         w.minsize(700, 480)
         bar = ttk.Frame(w, padding=8)
@@ -5953,7 +5972,7 @@ class SpriteEditor:
         zoom.bind("<<ComboboxSelected>>", lambda _: self.draw())
         palette_row = ttk.Frame(center)
         palette_row.pack(fill="x", pady=8)
-        ttk.Label(palette_row, text="Preview palette").pack(side="left")
+        ttk.Label(palette_row, text="Preview palette (CGB default)" if self.profile == "yellow" else "Preview palette").pack(side="left")
         box = ttk.Combobox(palette_row, values=list(self.palettes), textvariable=self.palette, state="readonly", width=30)
         self.preview_box = box
         box.pack(side="left", padx=5)
@@ -6495,6 +6514,12 @@ class SpriteEditor:
                     self.assignment_status.set(f"{original}: shared by battle trainers, not individual sprites.")
                 else:
                     self.assignment_status.set(f"{species}: saved assignment {original}." + (" (example colour; varies by NPC)" if original == "SPR_PAL_RANDOM" else ""))
+        elif self.profile == "yellow" and (fixed := yellow_fixed_sprite_palette(self.root, self.path)):
+            name, status = fixed
+            if name in self.palettes:
+                self.assigned.set(name)
+                self.palette.set(name)
+                self.assignment_status.set(status + " — preview only.")
         elif category == "Overworld" and self.profile in ("vanilla", "yellow"):
             self.assigned.set("Map-dependent")
             if "PAL_ROUTE" in self.palettes:
@@ -6941,7 +6966,7 @@ class PaletteEditor:
         self.preview_mode = tk.StringVar(value="Automatic")
         self.preview_name = tk.StringVar(value="")
         self.image = None
-        w.title("Lost Horizons | Palette Editor v0.0.27")
+        w.title("Lost Horizons | Palette Editor v0.0.28")
         w.geometry("900x650")
         w.minsize(650, 460)
         top = ttk.Frame(w, padding=8)
@@ -7392,7 +7417,7 @@ class TownMapEditor:
         self.graphics = [im.resize((24,24), Image.Resampling.NEAREST)
                          for im in town_map_graphics(root, self.profile)]
         self.images=[ImageTk.PhotoImage(im) for im in self.graphics]
-        w.title("Lost Horizons | Town Map Editor v0.0.27" + (" | Nihon" if self.profile == "attributes" else ""))
+        w.title("Lost Horizons | Town Map Editor v0.0.28" + (" | Nihon" if self.profile == "attributes" else ""))
         w.geometry("1000x720")
         toolbar=ttk.Frame(w,padding=6)
         toolbar.pack(fill="x")
@@ -7662,7 +7687,7 @@ class TownMapEditor:
 
 def editor_dialog(w, root, profile):
     win = tk.Toplevel(w)
-    win.title("Lost Horizons Studio v0.0.27")
+    win.title("Lost Horizons Studio v0.0.28")
     win.transient(w)
     result = []
     ttk.Label(win, text="What would you like to edit?", font=("TkDefaultFont", 16, "bold")).pack(padx=24, pady=14)
@@ -7692,7 +7717,7 @@ def launch_studio():
     w = tk.Tk()
     w.title("Lost Horizons Studio")
     w.geometry("420x110")
-    ttk.Label(w, text="Lost Horizons Studio v0.0.27", font=("TkDefaultFont", 16, "bold")).pack(pady=20)
+    ttk.Label(w, text="Lost Horizons Studio v0.0.28", font=("TkDefaultFont", 16, "bold")).pack(pady=20)
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     choice = project_dialog(w, root)
     while choice:
