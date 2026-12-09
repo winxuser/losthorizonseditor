@@ -1,0 +1,5 @@
+# python cache
+*.pyc
+
+# preview_locations file
+preview_locations.txt
