@@ -1,0 +1,94 @@
+"""Toolkit launcher and editor selection."""
+
+import sys
+import tkinter as tk
+from pathlib import Path
+from tkinter import messagebox, ttk
+
+from .metatile_editor import App, TilesetEditor
+from .palette_editor import PaletteEditor
+from .profiles import PROFILES, detect_profile, get_game
+from .project_dialog import project_dialog
+from .sprite_editor import SpriteEditor
+from .theme import (
+    apply_theme,
+    load_settings,
+    modal_grab,
+    preferences,
+    settings_dialog,
+    settings_menu,
+)
+from .town_map import TownMapEditor
+
+
+def editor_dialog(w, root, profile):
+    win = tk.Toplevel(w)
+    win.title("Lost Horizons Studio v0.0.29")
+    win.transient(w)
+    result = []
+    ttk.Label(win, text="What would you like to edit?", font=("TkDefaultFont", 16, "bold")).pack(padx=24, pady=14)
+    ttk.Label(win, text="Step 3 of 3 — " + PROFILES[profile]).pack()
+    ttk.Label(win, text=str(root)).pack(padx=24, pady=6)
+
+    def select(name):
+        result.append(name)
+        win.destroy()
+
+    features = get_game(profile).FEATURES
+    for name, label, enabled in (
+        ("map", "Map Editor", True),
+        ("tileset", "Tileset Editor", True),
+        ("sprites", "Sprite Editor", profile in ("vanilla", "yellow", "gbc", "attributes")),
+        ("palette", "Palette Editor (retail: assignments only)" if not features.edit_rgb else "Palette Editor", features.edit_rgb),
+        ("town", "Town Map Editor (Nihon)" if features.raw_town_map else "Town Map Editor", True),
+        ("project", "Back to game selection", True)
+    ):
+        ttk.Button(win, text=label, command=lambda name=name: select(name),
+                   state="normal" if enabled else "disabled").pack(fill="x", padx=24, pady=5)
+    ttk.Button(win, text="Settings", command=lambda: settings_dialog(win)).pack(pady=5)
+    ttk.Button(win, text="Exit", command=win.destroy).pack(pady=12)
+    modal_grab(win)
+    w.wait_window(win)
+    return result[0] if result else None
+
+
+def launch_studio():
+    w = tk.Tk()
+    preferences.update(load_settings())
+    apply_theme(w, preferences["theme"])
+    settings_menu(w)
+    w.title("Lost Horizons Studio")
+    w.geometry("420x110")
+    ttk.Label(w, text="Lost Horizons Studio v0.0.29", font=("TkDefaultFont", 16, "bold")).pack(pady=20)
+    root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+    choice = project_dialog(w, root)
+    while choice:
+        root, profile = choice
+        selected = editor_dialog(w, root, profile)
+        if not selected:
+            break
+        if selected == "project":
+            choice = project_dialog(w, root) or (root, profile)
+            continue
+        window = tk.Toplevel(w)
+        w.withdraw()
+        if selected == "map":
+            editor = App(window, root)
+        elif selected == "tileset":
+            editor = TilesetEditor(window, root)
+        elif selected == "palette":
+            editor = PaletteEditor(window, root)
+        elif selected == "town":
+            try:
+                editor = TownMapEditor(window, root)
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Town Map Editor", str(exc), parent=window)
+                window.destroy()
+                w.deiconify()
+                continue
+        else:
+            editor = SpriteEditor(window, root)
+        w.wait_window(window)
+        choice = (editor.root, detect_profile(editor.root))
+        w.deiconify()
+    w.destroy()

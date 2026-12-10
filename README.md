@@ -151,7 +151,7 @@ Launch the application:
 python3 lost_horizons_editor.py
 ```
 
-Keep `in_context_preview.py` in the same directory as the main editor script.
+Keep the `lost_horizons/` package folder next to the main editor script. The game-specific modules live in `lost_horizons/games/`.
 
 ### Using the Editor
 
