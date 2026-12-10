@@ -5,20 +5,25 @@ import re
 from .source_io import asm_lines
 
 
-# Import lazily because adapters may import helpers from this module.
-from .games import ADAPTERS, PROFILES
+# Built-in entries remain visible even when their adapters are absent.
+PROFILES = {
+    "vanilla": "Pokémon Red / Blue",
+    "yellow": "Pokémon Yellow",
+    "gbc": "PokéRed-GBC",
+    "attributes": "Lost Horizons (tile attributes + bank 1)",
+}
 
 
 def get_game(profile):
+    from .games import ADAPTERS
     return ADAPTERS[profile]
 
 
 def detect_profile(root):
-    # More specific formats must be checked before the vanilla fallback.
+    from .games import ADAPTERS
+    # Check specialized formats first; vanilla is the fallback.
     for profile in reversed(tuple(ADAPTERS)):
-        if profile == "vanilla":
-            continue
-        if get_game(profile).matches(root):
+        if profile != "vanilla" and ADAPTERS[profile].matches(root):
             return profile
     if "vanilla" in ADAPTERS:
         return "vanilla"
