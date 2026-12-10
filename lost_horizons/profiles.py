@@ -5,26 +5,26 @@ import re
 from .source_io import asm_lines
 
 
-PROFILES = {
-    "vanilla": "Pokémon Red / Blue",
-    "yellow": "Pokémon Yellow",
-    "gbc": "PokéRed-GBC",
-    "attributes": "Lost Horizons (tile attributes + bank 1)"
-}
+# Import lazily because adapters may import helpers from this module.
+from .games import ADAPTERS, PROFILE_LABELS
+
+PROFILES = PROFILE_LABELS
 
 
 def get_game(profile):
-    # Game modules use shared source helpers that also import profiles.
-    from .games import ADAPTERS
-
     return ADAPTERS[profile]
 
 
 def detect_profile(root):
-    for profile in ("attributes", "gbc", "yellow"):
+    # More specific formats must be checked before the vanilla fallback.
+    for profile in reversed(tuple(PROFILES)):
+        if profile == "vanilla":
+            continue
         if get_game(profile).matches(root):
             return profile
-    return "vanilla"
+    if "vanilla" in ADAPTERS:
+        return "vanilla"
+    raise ValueError("No installed game module recognises this project.")
 
 
 def implicit_connection_flags(root):
