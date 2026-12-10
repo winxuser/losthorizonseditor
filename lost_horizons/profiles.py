@@ -6,9 +6,7 @@ from .source_io import asm_lines
 
 
 # Import lazily because adapters may import helpers from this module.
-from .games import ADAPTERS, PROFILE_LABELS
-
-PROFILES = PROFILE_LABELS
+from .games import ADAPTERS, PROFILES
 
 
 def get_game(profile):
@@ -17,7 +15,7 @@ def get_game(profile):
 
 def detect_profile(root):
     # More specific formats must be checked before the vanilla fallback.
-    for profile in reversed(tuple(PROFILES)):
+    for profile in reversed(tuple(ADAPTERS)):
         if profile == "vanilla":
             continue
         if get_game(profile).matches(root):
