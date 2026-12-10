@@ -5,6 +5,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from .profiles import PROFILES, detect_profile
+from .games import ADAPTERS
 from .theme import modal_grab, settings_dialog
 
 
@@ -53,6 +54,7 @@ def project_dialog(parent, root):
         heading("Choose your game", "Step 1 of 3 — Select a disassembly format")
         for key, label in PROFILES.items():
             ttk.Button(panel, text=label, width=46,
+                       state="normal" if key in ADAPTERS else "disabled",
                        command=lambda key=key: choose_folder(key)).pack(fill="x", pady=4)
         ttk.Button(panel, text="Settings", command=lambda: settings_dialog(win)).pack(fill="x", pady=4)
         ttk.Button(panel, text="Cancel", command=win.destroy).pack(pady=(14, 0))
