@@ -50,3 +50,8 @@ PROFILES = {
 }
 PROFILES.update(PROFILE_LABELS)
 
+
+# Update the shared menu registry after discovery, without importing adapters
+# eagerly from profiles.py (which would create a circular import).
+from .. import profiles as _profiles
+_profiles.PROFILES.update(PROFILES)
