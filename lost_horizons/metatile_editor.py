@@ -10,7 +10,6 @@ from PIL import Image, ImageTk
 
 from . import theme
 from .backup_dialog import clean_backups
-from .games import pokered_gbc
 from .graphics import read_sprite, source_tiles, sprite_png
 from .games.lost_horizons import (
     create_map_plan,
@@ -817,7 +816,7 @@ class App:
             messagebox.showwarning("Palette", "This tile has no explicit palette entry.")
             return
         try:
-            path, aliases = pokered_gbc.legacy_palette_path(self.root, self.loaded)
+            path, aliases = self.game.legacy_palette_path(self.root, self.loaded)
             value = simpledialog.askinteger("Shared tile palette", f"Tile {self.tile:02X} | {path.name}\nShared by: {', '.join(aliases)}\n" + " / ".join(f"{i} {label}" for i, label in enumerate(LABELS)), initialvalue=self.legacy_attrs[self.tile], minvalue=0, maxvalue=7, parent=self.w)
             if value is None:
                 return
@@ -827,7 +826,7 @@ class App:
                 parent=self.w
             ):
                 return
-            pokered_gbc.change_legacy_palette(self.root, self.loaded, self.tile, value)
+            self.game.change_legacy_palette(self.root, self.loaded, self.tile, value)
             self.refresh_palette()
         except(OSError, ValueError, KeyError, IndexError) as exc:
             messagebox.showerror("Palette", str(exc), parent=self.w)
@@ -872,7 +871,7 @@ class App:
             return
         k = self.block * 16 + self.cell
         t = self.tile if paint else self.doc.t[k]
-        bank = self.bank if paint else (self.doc.a[k] >> 3) & 1
+        bank = self.bank if paint or self.profile == "yellow-attributes" else (self.doc.a[k] >> 3) & 1
         if t >= 96 or t >= len(self.tiles[bank]):
             messagebox.showwarning("Unavailable tile", "Select valid graphics first.")
             return

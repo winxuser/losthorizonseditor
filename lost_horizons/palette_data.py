@@ -19,14 +19,15 @@ class RGBPaletteSource:
         group = []
         label = ""
         offset = 0
-        inside = kind != "sgb"
+        table = {"sgb": "SuperPalettes", "cgb": "CGBBasePalettes"}.get(kind)
+        inside = table is None
         size = 2 if kind == "roof" else 4
         for line in self.text.splitlines(keepends=True):
             code, _, comment = line.partition(";")
             m = re.fullmatch(r"\s*(\w+)::?\s*", code)
             if m:
-                if kind == "sgb":
-                    if m[1] == "SuperPalettes":
+                if table:
+                    if m[1] == table:
                         inside = True
                     elif inside:
                         break
@@ -90,6 +91,13 @@ class RGBPaletteSource:
 
 
 def rgb_sources(root, profile):
+    if profile in ("yellow-colour", "yellow-attributes"):
+        path = root / "color/data/yellow_map_palettes.asm"
+        return [(source, kind) for source, kind in (
+            (path, "map"),
+            (root / "color/data/yellow_overworld_sprite_palettes.asm", "map"),
+            (root / "data/sgb/sgb_palettes.asm", "cgb"),
+        ) if source.is_file()]
     if profile in ("vanilla", "yellow"):
         p = root / "data/sgb/sgb_palettes.asm"
         return [(p, "sgb")] if p.is_file() else []

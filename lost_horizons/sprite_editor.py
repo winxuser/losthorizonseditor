@@ -77,9 +77,14 @@ class SpriteEditor:
         self.lh_entries = {}
         self.lh_edits = {}
         self.lh_mode = tk.StringVar()
-        self.lost_horizons.lh_presets = lost_horizons.lh_presets(root) if self.profile == "attributes" else {}
+        self.lh_presets = lost_horizons.lh_presets(root) if self.profile == "attributes" else {}
         self.battle_choices = pokered_gbc.gbc_palette_choices(root) if self.profile == "gbc" else pokemon_palette_choices(root)
-        self.overworld_choices = pokered_gbc.gbc_overworld_choices(root) if self.profile == "gbc" else {}
+        if self.profile == "gbc":
+            self.overworld_choices = pokered_gbc.gbc_overworld_choices(root)
+        elif self.profile in ("yellow-colour", "yellow-attributes"):
+            self.overworld_choices = self.game.overworld_palette_choices(root)
+        else:
+            self.overworld_choices = {}
         self.assignment_choices = self.battle_choices
         self.palette = tk.StringVar(value="DMG grayscale")
         self.palettes = {"DMG grayscale": DMG, "DMG green": DMG_GREEN}
@@ -602,7 +607,7 @@ class SpriteEditor:
         if colors is None:
             return
         macro = "vanilla_shiny_palette" if mode == "Shiny" else "vanilla_palette"
-        choices = {name: rgb for (kind, name), rgb in self.lost_horizons.lh_presets.items() if kind == macro}
+        choices = {name: rgb for (kind, name), rgb in self.lh_presets.items() if kind == macro}
         self.assignment_box.configure(values=list(choices) + ["Custom RGB"], state="readonly")
         self.assigned.set(next((name for name, rgb in choices.items() if rgb == colors), "Custom RGB"))
         self.palettes["Current in-game palette"] = [
@@ -679,6 +684,12 @@ class SpriteEditor:
             self.assignment_choices = self.overworld_choices if category == "Overworld" else self.battle_choices
             if category == "Overworld":
                 self.assignment = pokered_gbc.gbc_overworld_entry(self.root, self.path)
+        elif self.profile in ("yellow-colour", "yellow-attributes"):
+            self.assignment_choices = self.overworld_choices if category == "Overworld" else self.battle_choices
+            if category == "Overworld":
+                self.assignment = self.game.overworld_palette_entry(self.root, self.path)
+            elif category == "Trainers":
+                self.assignment = self.game.trainer_palette_entry(self.root)
         elif category == "Trainers":
             self.assignment = vanilla.trainer_palette_entry(self.root)
         if self.profile == "gbc" and not pokered_gbc.active_sprite_graphics(self.root, self.path):
@@ -700,7 +711,7 @@ class SpriteEditor:
                     self.assignment_status.set(f"{original}: shared by battle trainers, not individual sprites.")
                 else:
                     self.assignment_status.set(f"{species}: saved assignment {original}." + (" (example colour; varies by NPC)" if original == "SPR_PAL_RANDOM" else ""))
-        elif self.profile == "yellow" and (fixed := pokemon_yellow.yellow_fixed_sprite_palette(self.root, self.path)):
+        elif self.profile in ("yellow", "yellow-colour", "yellow-attributes") and (fixed := pokemon_yellow.yellow_fixed_sprite_palette(self.root, self.path)):
             name, status = fixed
             if name in self.palettes:
                 self.assigned.set(name)
@@ -721,7 +732,7 @@ class SpriteEditor:
                 self.lh_refresh()
                 return
             macro = "vanilla_shiny_palette" if mode == "Shiny" else "vanilla_palette"
-            rgb = self.lost_horizons.lh_presets.get((macro, self.assigned.get()))
+            rgb = self.lh_presets.get((macro, self.assigned.get()))
             if mode in self.lh_edits and rgb is not None:
                 self.lh_edits[mode] = rgb
             self.lh_refresh()
@@ -866,7 +877,7 @@ class SpriteEditor:
                         raise ValueError("Palette table path changed; reopen the project.")
                     changes[path] = change
             elif self.assignment_dirty():
-                if not self.game.FEATURES.edit_rgb and sprite_category(self.root, self.path) == "Trainers":
+                if self.profile in ("yellow", "yellow-colour", "yellow-attributes", "vanilla") and sprite_category(self.root, self.path) == "Trainers":
                     if not messagebox.askyesno("Shared trainer palette",
                             "This changes the shared battle trainer palette for all trainers. Continue?",
                             parent=self.w):
@@ -944,8 +955,13 @@ class SpriteEditor:
             self.overworld_choices = pokered_gbc.gbc_overworld_choices(self.root)
             self.palettes.update(self.battle_choices)
             self.palettes.update(self.overworld_choices)
+        elif self.profile in ("yellow-colour", "yellow-attributes"):
+            self.battle_choices = self.game.pokemon_palette_choices(self.root)
+            self.overworld_choices = self.game.overworld_palette_choices(self.root)
+            self.palettes.update(self.battle_choices)
+            self.palettes.update(self.overworld_choices)
         else:
-            self.lost_horizons.lh_presets = lost_horizons.lh_presets(self.root)
+            self.lh_presets = lost_horizons.lh_presets(self.root)
         self.preview_box.configure(values=list(self.palettes))
         if self.path:
             self.load_assignment()
