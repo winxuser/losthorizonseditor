@@ -16,6 +16,7 @@ from .pokered_gbc import (
 
 PROFILE_ID = "yellow-colour"
 PROFILE_NAME = "Pokémon Yellow (GBC Colour)"
+MAP_PALETTE_LABELS = ("Base", "Red", "Green", "Water", "Yellow", "Brown", "Roof", "Gray/Text")
 FEATURES = Features(
     edit_rgb=True,
     shared_tile_palettes=True,

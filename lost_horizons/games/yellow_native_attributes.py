@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from . import yellow_colour
 from .yellow_colour import (
+    MAP_PALETTE_LABELS,
     map_colors,
     map_stages,
     overworld_palette_choices,

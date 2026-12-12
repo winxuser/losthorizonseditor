@@ -220,6 +220,7 @@ class App:
 
     def setup(self):
         self.game = get_game(self.profile)
+        self.palette_labels = getattr(self.game, "MAP_PALETTE_LABELS", LABELS)
         for button in self.creation_buttons:
             button.configure(state="normal" if map_creation_allowed(self.root) else "disabled")
         self.sgb_entries = sgb_palette_entries(self.root) if not self.game.FEATURES.edit_rgb else []
@@ -740,7 +741,7 @@ class App:
         y = self.cell // 4 * 80
         c.create_rectangle(x + 1, y + 1, x + 79, y + 79, outline=theme.ACCENT, tags=("theme_accent",), width=3)
         k = self.block * 16 + self.cell
-        self.title.set(f"BLOCK {self.block:02X} | CELL {self.cell:X} | TILE {self.doc.t[k]:02X}\nBANK {(self.doc.a[k]>>3)&1} | {LABELS[self.doc.a[k]&7]} | ATTR {self.doc.a[k]:02X}")
+        self.title.set(f"BLOCK {self.block:02X} | CELL {self.cell:X} | TILE {self.doc.t[k]:02X}\nBANK {(self.doc.a[k]>>3)&1} | {self.palette_labels[self.doc.a[k]&7]} | ATTR {self.doc.a[k]:02X}")
         if not self.game.FEATURES.tile_attributes:
             self.title.set(f"BLOCK {self.block:02X} | CELL {self.cell:X} | TILE {self.doc.t[k]:02X}\n" + ("Shared tile palette" if self.game.FEATURES.shared_tile_palettes else "DMG / SGB preview"))
         self.status.set(f"{self.loaded} | {len(self.doc.t)//16} blocks | {'Unsaved' if self.doc.state()!=self.doc.saved else 'Saved'} | {self.source}")
@@ -780,7 +781,7 @@ class App:
                     fill="#%02x%02x%02x" % col,
                     outline=""
                 )
-            c.create_text(x + 38, y + 35, text=f"{i} {LABELS[i]}", fill=theme.INK, tags=("theme_text",))
+            c.create_text(x + 38, y + 35, text=f"{i} {self.palette_labels[i]}", fill=theme.INK, tags=("theme_text",))
             if i == p:
                 c.create_rectangle(x, y, x + 78, y + 47, outline=theme.ACCENT, tags=("theme_accent",), width=2)
 
@@ -817,7 +818,7 @@ class App:
             return
         try:
             path, aliases = self.game.legacy_palette_path(self.root, self.loaded)
-            value = simpledialog.askinteger("Shared tile palette", f"Tile {self.tile:02X} | {path.name}\nShared by: {', '.join(aliases)}\n" + " / ".join(f"{i} {label}" for i, label in enumerate(LABELS)), initialvalue=self.legacy_attrs[self.tile], minvalue=0, maxvalue=7, parent=self.w)
+            value = simpledialog.askinteger("Shared tile palette", f"Tile {self.tile:02X} | {path.name}\nShared by: {', '.join(aliases)}\n" + " / ".join(f"{i} {label}" for i, label in enumerate(self.palette_labels)), initialvalue=self.legacy_attrs[self.tile], minvalue=0, maxvalue=7, parent=self.w)
             if value is None:
                 return
             if not messagebox.askyesno(
