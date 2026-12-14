@@ -223,3 +223,13 @@ No Pokémon ROM files are distributed with this toolkit. Users must supply their
 ---
 
 **Created by a ROM hacker, for ROM hackers.**
+
+### Yellow native CGB overworld palette editing
+
+On Yellow colour branches with the individual overworld palette table,
+the Sprite Editor's Overworld category can assign any CGB base palette
+(e.g. `PAL_AGATHA`) or a dedicated `PAL_OW_*` palette. Use the Palette
+Editor to edit the dedicated RGB colours independently of battle sprites.
+Older Yellow colour branches retain their original seven palette choices.
+The Game Boy Color engine supports seven distinct sprite palettes per map
+including the player and Pikachu; identical RGB palettes share a slot.

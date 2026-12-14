@@ -106,14 +106,22 @@ SPRITE_PALETTES = {
 
 def overworld_palette_choices(root):
     docs = [_palette_document(root)]
-    extra = root / "color/data/yellow_overworld_sprite_palettes.asm"
-    if extra.is_file():
-        docs.append(RGBPaletteSource(extra, "map"))
+    for name in ("yellow_overworld_sprite_palettes.asm", "yellow_individual_sprite_palettes.asm"):
+        extra = root / "color/data" / name
+        if extra.is_file():
+            docs.append(RGBPaletteSource(extra, "map"))
     colors = {
         name: [tuple(channel * 255 // 31 for channel in doc.colors[i]) for i in group]
         for doc in docs
         for name, group in zip(doc.names, doc.groups)
     }
+    table = root / "data/sprites/overworld_palettes.asm"
+    if table.is_file() and re.search(r"(?m)^\s*dw\s+", table.read_text()):
+        return {
+            "OVERWORLD_PAL_MAP_DEFAULT": colors["PAL_MAP_INDOOR"],
+            **pokemon_palette_choices(root),
+            **colors,
+        }
     return {name: colors[symbol] for name, symbol in SPRITE_PALETTES.items() if symbol in colors}
 
 
@@ -133,11 +141,12 @@ def overworld_palette_entry(root, sprite):
         return None
     path = root / "data/sprites/overworld_palettes.asm"
     raw = path.read_bytes()
-    row = re.search(rb"^[ \t]*db[ \t]+(OVERWORLD_OBJ_\w+)[ \t]*;[ \t]*"
+    row = re.search(rb"^[ \t]*(?:db[ \t]+(OVERWORLD_OBJ_\w+)|dw[ \t]+((?:PAL_\w+|OVERWORLD_PAL_MAP_DEFAULT)))[ \t]*;[ \t]*"
                     + symbols[0].encode() + rb"[ \t]*\r?$", raw, re.M)
     if not row:
         return None
-    return path, raw, row.span(1), row[1].decode(), symbols[0]
+    group = 1 if row[1] else 2
+    return path, raw, row.span(group), row[group].decode(), symbols[0]
 
 
 def palette_documents(root):
@@ -171,10 +180,11 @@ def sprite_preview_colors(root, path, map_name, tileset, stage, entries, **optio
     assigned = options.get("assigned") if options.get("selected") else None
     if path.parent == root / "gfx/sprites":
         entry = overworld_palette_entry(root, path)
-        symbol = assigned if assigned in SPRITE_PALETTES else entry[3] if entry else None
-        if symbol == "OVERWORLD_OBJ_DEFAULT" or symbol is None:
+        choices = overworld_palette_choices(root)
+        symbol = assigned if assigned in choices else entry[3] if entry else None
+        if symbol in (None, "OVERWORLD_OBJ_DEFAULT", "OVERWORLD_PAL_MAP_DEFAULT"):
             return map_colors(root, tileset, stage, map_name)[0][0], "Map palette"
-        return overworld_palette_choices(root).get(symbol, DMG), symbol
+        return choices.get(symbol, DMG), symbol
     fixed = pokemon_yellow.yellow_fixed_sprite_palette(root, path)
     choices = pokemon_palette_choices(root)
     entry = pokemon_palette_entry(root, path)

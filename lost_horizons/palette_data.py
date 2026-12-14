@@ -96,6 +96,7 @@ def rgb_sources(root, profile):
         return [(source, kind) for source, kind in (
             (path, "map"),
             (root / "color/data/yellow_overworld_sprite_palettes.asm", "map"),
+            (root / "color/data/yellow_individual_sprite_palettes.asm", "map"),
             (root / "data/sgb/sgb_palettes.asm", "cgb"),
         ) if source.is_file()]
     if profile in ("vanilla", "yellow"):
