@@ -20,7 +20,9 @@ class CleanupTests(unittest.TestCase):
         self.attr_path = self.put("gfx/blocksets/house.attr", bytes(16 * 8))
         self.put("maps/Home.blk", bytes([2, 3]))
         self.put("maps/Unknown.blk", bytes([4]))
-        self.put("maps.asm", 'Home_Blocks:\nAlias_Blocks: INCBIN "maps/Home.blk"\n')
+        self.put("maps/Alias.blk", bytes(range(8)))
+        self.put("maps.asm", 'Home_Blocks:\nAlias_Blocks: INCBIN "maps/Home.blk"\n'
+                 'INCBIN "maps/Unknown.blk"\n')
         self.put("data/maps/headers/Home.asm", "map_header Home, HOME, HOUSE\n")
         self.put("data/maps/headers/Alias.asm", "map_header Alias, ALIAS, HOUSE\n")
         self.put("data/maps/objects/Home.asm", "Home_Object:\n db $05 ; border\n")
@@ -64,6 +66,18 @@ class CleanupTests(unittest.TestCase):
         write_resize(result.changes)
         self.assertEqual(self.block_path.read_bytes(), new)
         self.assertEqual(next(self.block_path.parent.glob("house.bst.*.bak")).read_bytes(), old)
+
+    def test_keeps_cut_tree_replacement_blocks(self):
+        self.put("data/tilesets/cut_tree_blocks.asm", "CutTreeBlockSwaps:\n db $02, $07\n db -1\n")
+        result = plan_cleanup(self.root, "house", Features(resize_blocksets=True))
+        self.assertEqual(result.cleared_blocks, (1,))
+        self.assertFalse(result.trimmed_blocks)
+
+    def test_keeps_loose_layouts_when_the_manifest_is_unavailable(self):
+        (self.root / "maps.asm").unlink()
+        result = plan_cleanup(self.root, "house", Features(resize_blocksets=True))
+        self.assertFalse(result.changes)
+        self.assertFalse(result.unused_blocks)
 
     def test_tiles_keep_shared_graphics_reserved_ids_and_bank_references(self):
         attrs = bytearray(self.attr_path.read_bytes())

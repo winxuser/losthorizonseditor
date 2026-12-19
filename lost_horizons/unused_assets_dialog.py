@@ -40,7 +40,7 @@ def open_cleanup(app):
     active = getattr(app, "loaded", None)
     selected = tk.StringVar(win, value=active if active in names else names[0])
     blocks = tk.BooleanVar(win, value=True)
-    tiles = tk.BooleanVar(win, value=False)
+    tiles = tk.BooleanVar(win, value=True)
     keep_blocks = tk.StringVar(win)
     keep_tiles = tk.StringVar(win)
     ttk.Label(options, text="Tileset").grid(row=0, column=0, sticky="w")
@@ -59,6 +59,8 @@ def open_cleanup(app):
                         "by custom scripts or engine code. Dynamic references require manual review.",
               wraplength=680, padding=8).pack(fill="x")
 
+    footer = ttk.Frame(win, padding=8)
+    footer.pack(side="bottom", fill="x")
     content = ttk.Frame(win, padding=8)
     content.pack(fill="both", expand=True)
     report = tk.Text(content, wrap="word", height=14, state="disabled")
@@ -66,8 +68,6 @@ def open_cleanup(app):
     report.configure(yscrollcommand=scroll.set)
     scroll.pack(side="right", fill="y")
     report.pack(side="left", fill="both", expand=True)
-    footer = ttk.Frame(win, padding=8)
-    footer.pack(fill="x")
     preview = None
 
     def show(lines):
@@ -107,6 +107,12 @@ def open_cleanup(app):
             lines.append("No tile graphics to clear.")
         if result.warnings:
             lines.extend(("", "Review before cleanup:", *result.warnings))
+        if not result.changes:
+            if result.warnings:
+                lines.extend(("", "The scan found no changes it could apply."))
+            else:
+                lines.extend(("", "No changes for this tileset with the selected options.",
+                              "Scan all tilesets to find other cleanup candidates."))
         show(lines)
         if result.changes:
             apply_button.configure(state="normal")
@@ -156,7 +162,8 @@ def open_cleanup(app):
         elif app.doc:
             app.reload()
         invalidate()
-        show(["Cleanup saved. Backup files were created for every changed file."])
+        show(["Cleanup saved. Backup files were created for every changed file.", "",
+              *(str(path.relative_to(root)) for path in current.changes)])
 
     ttk.Button(footer, text="Scan all tilesets", command=scan_all).pack(side="left")
     ttk.Button(footer, text="Preview cleanup", command=preview_selected).pack(side="left", padx=6)

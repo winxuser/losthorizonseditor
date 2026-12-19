@@ -12,6 +12,7 @@ from .tilesets import Doc, TILESET_IDS
 BLOCK_BYTES = 16
 TILE_LIMIT = 96
 REFERENCE_NUMBER = re.compile(r"(?<![\w$])(?:\$[0-9a-f]+|0x[0-9a-f]+|\d+)(?!\w)", re.I)
+LAYOUT_INCBIN = re.compile(r'\bINCBIN\s+"([^"]+\.blk)"', re.I)
 BLOCK_COMMAND = re.compile(r"\b(?:ReplaceTileBlock|wNewTileBlockID|change_?(?:map_?)?block|replace_?(?:map_?)?block)\b", re.I)
 
 
@@ -102,11 +103,9 @@ def tileset_links(root):
     return links, header_tiles
 
 
-def map_blocks(root, blockset, links, labels=None):
+def map_blocks(root, blockset, links, labels, layouts):
     used, unknown_layouts, missing = set(), set(), []
     referenced_layouts = set()
-    if labels is None:
-        labels = incbin_labels(root, "maps.asm")
     headers = sorted((root / "data/maps/headers").rglob("*.asm"))
     if not headers:
         raise ValueError("No map headers found. Open the root of a supported disassembly.")
@@ -146,8 +145,8 @@ def map_blocks(root, blockset, links, labels=None):
                 used.add(number(value[1]))
             else:
                 missing.append(f"{name}: border block could not be read")
-    for path in (root / "maps").rglob("*.blk"):
-        if path not in referenced_layouts:
+    for path in layouts - referenced_layouts:
+        if path.is_file():
             unknown_layouts.update(path.read_bytes())
     return used, unknown_layouts, tuple(dict.fromkeys(missing)), mapped
 
@@ -164,6 +163,9 @@ def protected_source_ids(root):
                 blocks.update(literal_ids("\n".join(lines)))
     for path in (root / "data/tilesets").glob("*.asm"):
         for line in asm_lines(path):
+            if path.stem == "cut_tree_blocks" and line.startswith("db "):
+                blocks.update(number(field) for raw in line[3:].split(",")
+                              if REFERENCE_NUMBER.fullmatch(field := raw.strip()))
             if line.startswith(("coll_tiles ", "warp_tiles ", "door_tiles ")) or (
                 any(kind in path.stem for kind in ("collision", "warp", "door")) and line.startswith("db ")
             ):
@@ -205,6 +207,7 @@ def clear_image_tiles(raw, protected):
 class ProjectReferences:
     tileset_links: dict
     map_labels: dict
+    layouts: set[Path]
     script_blocks: set[int]
     engine_tiles: set[int]
 
@@ -214,7 +217,20 @@ def scan_project_references(root):
     links, header_tiles = tileset_links(root)
     script_blocks, engine_tiles = protected_source_ids(root)
     labels = incbin_labels(root, "maps.asm")
-    return ProjectReferences(links, labels, script_blocks, engine_tiles | header_tiles)
+    if any(label.endswith("_Blocks") and path.suffix == ".blk" for label, path in labels.items()):
+        # Retail sources leave duplicate .blk files on disk for some maps
+        # that load a different file through an assembly label alias.
+        layouts = set()
+        for path in root.rglob("*.asm"):
+            if any(part.startswith(".") for part in path.relative_to(root).parts):
+                continue
+            for line in asm_lines(path):
+                match = LAYOUT_INCBIN.search(line)
+                if match:
+                    layouts.add(source_path(root, match[1]))
+    else:
+        layouts = set((root / "maps").rglob("*.blk"))
+    return ProjectReferences(links, labels, layouts, script_blocks, engine_tiles | header_tiles)
 
 
 @dataclass
@@ -236,7 +252,7 @@ def plan_cleanup(root, tileset, features, *, remove_blocks=True, remove_tiles=Fa
     paths = tuple(source_path(root, f"gfx/blocksets/{tileset}{ext}") for ext in features.blockset_extensions)
     doc = Doc(paths)
     original, original_attrs = doc.state()
-    used, uncertain, warnings, map_count = map_blocks(root, paths[0], links, references.map_labels)
+    used, uncertain, warnings, map_count = map_blocks(root, paths[0], links, references.map_labels, references.layouts)
     count = len(original) // BLOCK_BYTES
     if any(block >= count for block in used):
         warnings += ("A map or border refers to a block beyond the end of this blockset.",)
