@@ -38,7 +38,7 @@ def editor_dialog(w, root, profile):
     for name, label, enabled in (
         ("map", "Map Editor", True),
         ("tileset", "Tileset Editor", True),
-        ("sprites", "Sprite Editor", profile in ("vanilla", "yellow", "gbc", "attributes")),
+        ("sprites", "Sprite Editor", True),
         ("palette", "Palette Editor (retail: assignments only)" if not features.edit_rgb else "Palette Editor", features.edit_rgb),
         ("town", "Town Map Editor (Nihon)" if features.raw_town_map else "Town Map Editor", True),
         ("project", "Back to game selection", True)

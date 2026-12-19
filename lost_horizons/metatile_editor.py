@@ -10,9 +10,9 @@ from PIL import Image, ImageTk
 
 from . import theme
 from .backup_dialog import clean_backups
-from .games import pokered_gbc
+from .games import _pokered_gbc as pokered_gbc
 from .graphics import read_sprite, source_tiles, sprite_png
-from .games.lost_horizons import (
+from .games._lost_horizons import (
     create_map_plan,
     indoor_locations,
     outdoor_sprite_sets,

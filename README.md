@@ -151,7 +151,7 @@ Launch the application:
 python3 lost_horizons_editor.py
 ```
 
-Keep the `lost_horizons/` package folder next to the main editor script. The game-specific modules live in `lost_horizons/games/`.
+Keep the `lost_horizons/` package folder next to the main editor script. The selectable game profiles live in `lost_horizons/games/`. Remove a profile's Python file and restart to hide it from the game picker. Files beginning with `_` provide shared format support.
 
 ### Using the Editor
 

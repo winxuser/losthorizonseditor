@@ -2,7 +2,7 @@
 
 import re
 
-from .games import vanilla
+from .games import _vanilla as vanilla
 from .graphics import sprite_png
 from .profiles import detect_profile, get_game
 from .sprite_assets import SPRITE_CATEGORIES, filter_sprites, sprite_category

@@ -7,7 +7,7 @@ from tkinter import messagebox, ttk
 from PIL import Image, ImageTk
 
 from . import theme
-from .games.lost_horizons import (
+from .games._lost_horizons import (
     delete_map_plan,
     duplicate_map_plan,
     indoor_locations,

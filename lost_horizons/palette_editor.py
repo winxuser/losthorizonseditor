@@ -8,7 +8,7 @@ from PIL import Image, ImageTk
 
 from . import theme
 from .graphics import read_sprite
-from .games import pokered_gbc
+from .games import _pokered_gbc as pokered_gbc
 from .profiles import detect_profile, get_game
 from .source_io import write_resize
 from .theme import settings_menu

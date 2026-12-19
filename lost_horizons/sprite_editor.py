@@ -10,7 +10,10 @@ from PIL import Image, ImageTk
 from . import in_context_preview
 from . import theme
 from .backup_dialog import clean_backups
-from .games import lost_horizons, pokered_gbc, pokemon_yellow, vanilla
+from .games import _lost_horizons as lost_horizons
+from .games import _pokered_gbc as pokered_gbc
+from .games import _pokemon_yellow as pokemon_yellow
+from .games import _vanilla as vanilla
 from .graphics import flip_sprite, read_sprite, sprite_png, walking_frames
 from .map_data import map_catalog
 from .map_palettes import DMG, DMG_GREEN
@@ -77,9 +80,13 @@ class SpriteEditor:
         self.lh_entries = {}
         self.lh_edits = {}
         self.lh_mode = tk.StringVar()
-        self.lost_horizons.lh_presets = lost_horizons.lh_presets(root) if self.profile == "attributes" else {}
-        self.battle_choices = pokered_gbc.gbc_palette_choices(root) if self.profile == "gbc" else pokemon_palette_choices(root)
-        self.overworld_choices = pokered_gbc.gbc_overworld_choices(root) if self.profile == "gbc" else {}
+        self.lh_presets = lost_horizons.lh_presets(root) if self.profile == "attributes" else {}
+        self.palette_source_error = ""
+        battle_reader = pokered_gbc.gbc_palette_choices if self.profile == "gbc" else pokemon_palette_choices
+        self.battle_choices = self.read_palette_choices(battle_reader)
+        self.overworld_choices = (
+            self.read_palette_choices(pokered_gbc.gbc_overworld_choices) if self.profile == "gbc" else {}
+        )
         self.assignment_choices = self.battle_choices
         self.palette = tk.StringVar(value="DMG grayscale")
         self.palettes = {"DMG grayscale": DMG, "DMG green": DMG_GREEN}
@@ -87,6 +94,8 @@ class SpriteEditor:
             self.palettes[f"SGB {i:02X} | {name or 'Palette'}"] = colors
         self.palettes.update(self.assignment_choices)
         self.palettes.update(self.overworld_choices)
+        if self.palette_source_error:
+            self.assignment_status.set(self.palette_source_error)
         settings_menu(w)
         w.title("Lost Horizons | Sprite Editor v0.0.29")
         w.geometry("1100x760")
@@ -602,7 +611,7 @@ class SpriteEditor:
         if colors is None:
             return
         macro = "vanilla_shiny_palette" if mode == "Shiny" else "vanilla_palette"
-        choices = {name: rgb for (kind, name), rgb in self.lost_horizons.lh_presets.items() if kind == macro}
+        choices = {name: rgb for (kind, name), rgb in self.lh_presets.items() if kind == macro}
         self.assignment_box.configure(values=list(choices) + ["Custom RGB"], state="readonly")
         self.assigned.set(next((name for name, rgb in choices.items() if rgb == colors), "Custom RGB"))
         self.palettes["Current in-game palette"] = [
@@ -639,7 +648,30 @@ class SpriteEditor:
             self.lh_edits[mode] = tuple(colors)
             self.lh_refresh()
 
+    def read_palette_choices(self, reader):
+        try:
+            return reader(self.root)
+        except (OSError, ValueError, KeyError, IndexError) as exc:
+            self.palette_source_error = f"Palette source unavailable: {exc}"
+            return {}
+
     def load_assignment(self):
+        try:
+            self.load_source_assignment()
+        except (OSError, ValueError, KeyError, IndexError) as exc:
+            self.assignment = None
+            self.ow_assign, self.ow_edits, self.ow_entries, self.ow_colors = {}, {}, {}, {}
+            self.lh_entries, self.lh_edits = {}, {}
+            self.assigned.set("")
+            self.palette.set("DMG grayscale")
+            self.assignment_box.configure(state="disabled")
+            if self.profile == "attributes":
+                self.lh_mode_box.configure(state="disabled")
+                self.lh_color_button.configure(state="disabled")
+                self.ow_context_box.configure(state="disabled")
+            self.assignment_status.set(f"Palette source unavailable: {exc}")
+
+    def load_source_assignment(self):
         if self.profile == "attributes":
             self.ow_assign, self.ow_symbols, self.ow_entries = {}, {}, {}
             self.ow_edits, self.ow_colors = {}, {}
@@ -687,7 +719,7 @@ class SpriteEditor:
         self.assigned.set("")
         self.palette.set("DMG grayscale")
         self.assignment_box.configure(state="disabled")
-        self.assignment_status.set("No supported in-game palette entry for this sprite.")
+        self.assignment_status.set(self.palette_source_error or "No supported in-game palette entry for this sprite.")
         if self.profile == "gbc" and not pokered_gbc.active_sprite_graphics(self.root, self.path):
             self.assignment_status.set("Inactive graphics: pixel edits only. Select active artwork to change its in-game palette.")
         if self.assignment:
@@ -721,7 +753,7 @@ class SpriteEditor:
                 self.lh_refresh()
                 return
             macro = "vanilla_shiny_palette" if mode == "Shiny" else "vanilla_palette"
-            rgb = self.lost_horizons.lh_presets.get((macro, self.assigned.get()))
+            rgb = self.lh_presets.get((macro, self.assigned.get()))
             if mode in self.lh_edits and rgb is not None:
                 self.lh_edits[mode] = rgb
             self.lh_refresh()
@@ -939,13 +971,14 @@ class SpriteEditor:
         editor.focus_sprite(selected, palette)
         modal_grab(window)
         self.w.wait_window(window)
+        self.palette_source_error = ""
         if self.profile == "gbc":
-            self.battle_choices = pokered_gbc.gbc_palette_choices(self.root)
-            self.overworld_choices = pokered_gbc.gbc_overworld_choices(self.root)
+            self.battle_choices = self.read_palette_choices(pokered_gbc.gbc_palette_choices)
+            self.overworld_choices = self.read_palette_choices(pokered_gbc.gbc_overworld_choices)
             self.palettes.update(self.battle_choices)
             self.palettes.update(self.overworld_choices)
         else:
-            self.lost_horizons.lh_presets = lost_horizons.lh_presets(self.root)
+            self.lh_presets = lost_horizons.lh_presets(self.root)
         self.preview_box.configure(values=list(self.palettes))
         if self.path:
             self.load_assignment()

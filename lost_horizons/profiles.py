@@ -5,13 +5,8 @@ import re
 from .source_io import asm_lines
 
 
-# Built-in entries remain visible even when their adapters are absent.
-PROFILES = {
-    "vanilla": "Pokémon Red / Blue",
-    "yellow": "Pokémon Yellow",
-    "gbc": "PokéRed-GBC",
-    "attributes": "Lost Horizons (tile attributes + bank 1)",
-}
+# Populated by game discovery. Only installed, loadable profiles are listed.
+PROFILES = {}
 
 
 def get_game(profile):

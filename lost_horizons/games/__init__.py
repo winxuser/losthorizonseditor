@@ -42,16 +42,9 @@ def discover_adapters():
 
 ADAPTERS, PROFILE_LABELS = discover_adapters()
 
-# Keep the standard games visible even if their modules are removed.
-# Custom modules appear only when installed and successfully loaded.
-PROFILES = {
-    profile_id: PROFILE_LABELS.get(profile_id, label)
-    for _, (profile_id, label) in BUILTIN_PROFILES.items()
-}
-PROFILES.update(PROFILE_LABELS)
+PROFILES = PROFILE_LABELS
 
-
-# Update the shared menu registry after discovery, without importing adapters
-# eagerly from profiles.py (which would create a circular import).
 from .. import profiles as _profiles
-_profiles.PROFILES.update(PROFILES)
+
+_profiles.PROFILES.clear()
+_profiles.PROFILES.update(PROFILE_LABELS)
