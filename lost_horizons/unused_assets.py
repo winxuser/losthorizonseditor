@@ -1,0 +1,303 @@
+"""Audit saved map references and prepare cleanup without renumbering IDs."""
+
+from dataclasses import dataclass
+import re
+from pathlib import Path
+
+from .graphics import read_sprite, sprite_png
+from .map_data import blockset_name
+from .source_io import asm_lines
+from .tilesets import Doc, TILESET_IDS
+
+BLOCK_BYTES = 16
+TILE_LIMIT = 96
+REFERENCE_NUMBER = re.compile(r"(?<![\w$])(?:\$[0-9a-f]+|0x[0-9a-f]+|\d+)(?!\w)", re.I)
+BLOCK_COMMAND = re.compile(r"\b(?:ReplaceTileBlock|wNewTileBlockID|change_?(?:map_?)?block|replace_?(?:map_?)?block)\b", re.I)
+
+
+def number(value):
+    return int(value[1:], 16) if value.startswith("$") else int(value, 16 if value.lower().startswith("0x") else 10)
+
+
+def literal_ids(text):
+    return {number(match[0]) for match in REFERENCE_NUMBER.finditer(text)}
+
+
+def source_path(root, relative):
+    path = root / relative
+    if path.is_symlink() or not path.resolve().is_relative_to(root):
+        raise ValueError(f"Unsafe source path: {relative}")
+    return path
+
+
+def incbin_labels(root, start):
+    """Match labels on INCBIN lines and consecutive aliases above them."""
+    result, aliases, visited = {}, {}, set()
+
+    def read(path):
+        if path in visited or not path.is_file():
+            return
+        visited.add(path)
+        labels = []
+        for line in asm_lines(path):
+            include = re.fullmatch(r'INCLUDE\s+"([^"]+\.asm)"', line, re.I)
+            if include:
+                read(source_path(root, include[1]))
+                labels.clear()
+                continue
+            constant = re.fullmatch(r"(?:DEF\s+)?(\w+)\s+(?:EQU|EQUS)\s+(\w+)", line, re.I)
+            if constant:
+                aliases[constant[1]] = constant[2]
+            label = re.match(r"^(\w+)::?\s*(.*)$", line)
+            if label:
+                labels.append(label[1])
+                line = label[2]
+            if not line:
+                continue
+            binary = re.match(r'INCBIN\s+"([^"]+)"', line, re.I)
+            if binary:
+                relative = source_path(root, binary[1])
+                for name in labels:
+                    if name in result and result[name] != relative:
+                        raise ValueError(f"Conflicting INCBIN definitions for {name}.")
+                    result[name] = relative
+            labels.clear()
+
+    read(source_path(root, start))
+    for label, target in aliases.items():
+        visited_aliases = {label}
+        while target in aliases and target not in visited_aliases:
+            visited_aliases.add(target)
+            target = aliases[target]
+        if target in result:
+            result.setdefault(label, result[target])
+    return result
+
+
+def tileset_links(root):
+    """Map engine tileset constants to their blockset and bank 0 sheet."""
+    headers = root / "data/tilesets/tileset_headers.asm"
+    if not headers.is_file():
+        return {}, set()
+    labels = incbin_labels(root, "gfx/tilesets.asm")
+    constants = root / "constants/tileset_constants.asm"
+    names = [line.split()[1] for line in asm_lines(constants)
+             if re.fullmatch(r"const\s+\w+", line)] if constants.is_file() else TILESET_IDS
+    rows = [line.split(None, 1)[1].split(",") for line in asm_lines(headers)
+            if line.startswith("tileset ")]
+    if not constants.is_file() and len(rows) <= len(TILESET_IDS):
+        names = TILESET_IDS[:len(rows)]
+    header_tiles = {tile for row in rows for field in row[1:5]
+                    if re.fullmatch(r"\s*(?:\$[\da-fA-F]+|\d+)\s*", field)
+                    for tile in (number(field.strip()),)}
+    if len(names) != len(rows):
+        return {}, header_tiles
+    links = {}
+    for constant, row in zip(names, rows):
+        tileset = row[0].strip()
+        blockset = labels.get(tileset + "_Block")
+        graphics = labels.get(tileset + "_GFX")
+        if blockset and blockset.suffix == ".bst" and graphics and graphics.suffix == ".2bpp":
+            links[constant] = blockset, graphics.with_suffix(".png")
+    return links, header_tiles
+
+
+def map_blocks(root, blockset, links, labels=None):
+    used, unknown_layouts, missing = set(), set(), []
+    referenced_layouts = set()
+    if labels is None:
+        labels = incbin_labels(root, "maps.asm")
+    headers = sorted((root / "data/maps/headers").rglob("*.asm"))
+    if not headers:
+        raise ValueError("No map headers found. Open the root of a supported disassembly.")
+    mapped = 0
+    for header in headers:
+        for line in asm_lines(header):
+            if not line.startswith("map_header "):
+                continue
+            fields = re.match(r"map_header\s+(\w+)\s*,\s*\w+\s*,\s*(\w+)(?=\s*(?:,|$))", line)
+            if not fields:
+                missing.append(f"Unsupported map header {header.name}")
+                continue
+            name, constant = fields.groups()
+            if constant in links:
+                target = links[constant][0]
+            elif constant in TILESET_IDS:
+                target = root / "gfx/blocksets" / (blockset_name(root, constant) + ".bst")
+            else:
+                missing.append(f"{name}: unknown tileset {constant}")
+                continue
+            layout = labels.get(name + "_Blocks", root / "maps" / (name + ".blk"))
+            if layout.is_file():
+                referenced_layouts.add(layout)
+            if target != blockset:
+                continue
+            mapped += 1
+            if layout.is_file():
+                used.update(layout.read_bytes())
+            else:
+                missing.append(f"{name}: missing map layout")
+            objects = root / "data/maps/objects" / (name + ".asm")
+            lines = asm_lines(objects) if objects.is_file() else []
+            border = next((lines[i + 1] for i, row in enumerate(lines[:-1])
+                           if row.rstrip(":") == name + "_Object"), "")
+            value = re.fullmatch(r"db\s+(\$[\da-fA-F]+|\d+)", border)
+            if value:
+                used.add(number(value[1]))
+            else:
+                missing.append(f"{name}: border block could not be read")
+    for path in (root / "maps").rglob("*.blk"):
+        if path not in referenced_layouts:
+            unknown_layouts.update(path.read_bytes())
+    return used, unknown_layouts, tuple(dict.fromkeys(missing)), mapped
+
+
+def protected_source_ids(root):
+    """Keep literal script operands and tile IDs defined in common engine tables."""
+    blocks = {0}
+    tiles = {0}
+    for folder in ("scripts", "data/maps", "engine"):
+        for path in (root / folder).rglob("*.asm"):
+            lines = asm_lines(path)
+            if any(BLOCK_COMMAND.search(line) for line in lines):
+                # A routine can modify a map other than the one it lives in.
+                blocks.update(literal_ids("\n".join(lines)))
+    for path in (root / "data/tilesets").glob("*.asm"):
+        for line in asm_lines(path):
+            if line.startswith(("coll_tiles ", "warp_tiles ", "door_tiles ")) or (
+                any(kind in path.stem for kind in ("collision", "warp", "door")) and line.startswith("db ")
+            ):
+                tiles.update(literal_ids(line))
+    for folder in ("home", "engine"):
+        for path in (root / folder).rglob("*.asm"):
+            if "tile" in path.stem.lower() and "anim" in path.stem.lower():
+                tiles.update(literal_ids("\n".join(asm_lines(path))))
+    return blocks, tiles
+
+
+def tile_ids(data, attrs, bank, has_attributes):
+    if attrs is None:
+        # Both banks are possible when a neighbouring set has unknown attributes.
+        return set(data) if not bank or has_attributes else set()
+    return {t for t, attr in zip(data, attrs) if (attr >> 3 & 1) == bank}
+
+
+def clear_image_tiles(raw, protected):
+    width, height, original = read_sprite(raw)
+    columns = width // 8
+    pixels = bytearray(original)
+    removed = []
+    for index in range(min(TILE_LIMIT, width * height // 64)):
+        if index in protected:
+            continue
+        left = index % columns * 8
+        top = index // columns * 8
+        starts = [(top + y) * width + left for y in range(8)]
+        if not any(any(pixels[start:start + 8]) for start in starts):
+            continue
+        removed.append(index)
+        for start in starts:
+            pixels[start:start + 8] = bytes(8)
+    return tuple(removed), sprite_png(width, height, pixels) if removed else raw
+
+
+@dataclass
+class ProjectReferences:
+    tileset_links: dict
+    map_labels: dict
+    script_blocks: set[int]
+    engine_tiles: set[int]
+
+
+def scan_project_references(root):
+    root = root.resolve()
+    links, header_tiles = tileset_links(root)
+    script_blocks, engine_tiles = protected_source_ids(root)
+    labels = incbin_labels(root, "maps.asm")
+    return ProjectReferences(links, labels, script_blocks, engine_tiles | header_tiles)
+
+
+@dataclass
+class CleanupPlan:
+    changes: dict[Path, tuple[bytes, bytes]]
+    map_count: int
+    unused_blocks: tuple[int, ...]
+    cleared_blocks: tuple[int, ...]
+    trimmed_blocks: tuple[int, ...]
+    cleared_tiles: dict[Path, tuple[int, ...]]
+    warnings: tuple[str, ...]
+
+
+def plan_cleanup(root, tileset, features, *, remove_blocks=True, remove_tiles=False,
+                 keep_blocks=(), keep_tiles=(), references=None):
+    root = root.resolve()
+    references = references if references is not None else scan_project_references(root)
+    links = references.tileset_links
+    paths = tuple(source_path(root, f"gfx/blocksets/{tileset}{ext}") for ext in features.blockset_extensions)
+    doc = Doc(paths)
+    original, original_attrs = doc.state()
+    used, uncertain, warnings, map_count = map_blocks(root, paths[0], links, references.map_labels)
+    count = len(original) // BLOCK_BYTES
+    if any(block >= count for block in used):
+        warnings += ("A map or border refers to a block beyond the end of this blockset.",)
+    protected = used | uncertain | references.script_blocks | set(keep_blocks)
+    unused = tuple(block for block in range(count) if block not in protected)
+    changes, cleared, trimmed, sheets = {}, [], [], {}
+    data, attrs = bytearray(original), bytearray(original_attrs)
+    if remove_blocks and not warnings:
+        limit = count
+        if features.resize_blocksets:
+            while limit > 1 and limit - 1 not in protected:
+                limit -= 1
+            trimmed = list(range(limit, count))
+            del data[limit * BLOCK_BYTES:]
+            del attrs[limit * BLOCK_BYTES:]
+        for block in unused:
+            if block >= limit:
+                break
+            cells = slice(block * BLOCK_BYTES, (block + 1) * BLOCK_BYTES)
+            if any(data[cells]) or any(attrs[cells]):
+                data[cells] = attrs[cells] = bytes(BLOCK_BYTES)
+                cleared.append(block)
+        for path, old, new in zip(paths, doc.saved, (bytes(data), bytes(attrs))):
+            if old != new:
+                changes[path] = old, new
+
+    if remove_tiles and not warnings:
+        dependencies = {}
+        for blockset, sheet in links.values():
+            dependencies.setdefault(blockset, set()).add(sheet)
+        blocksets = sorted((root / "gfx/blocksets").glob("*.bst"))
+        engine_tiles = references.engine_tiles | set(keep_tiles)
+        targets = dependencies.get(paths[0], {root / "gfx/tilesets" / (tileset + ".png")})
+        if features.tile_attributes:
+            targets = targets | {root / "gfx/tilesets" / (tileset + "_bank1.png")}
+        for sheet in sorted(targets):
+            bank = int(sheet.stem.endswith("_bank1"))
+            sheet = source_path(root, sheet.relative_to(root))
+            if not sheet.is_file():
+                continue
+            needed = engine_tiles | tile_ids(data, attrs, bank, features.tile_attributes)
+            for other in blocksets:
+                if other == paths[0]:
+                    continue
+                # Without an exact link, or for bank 1, protect all IDs that
+                # neighbouring blocksets could read from this sheet.
+                if not bank and other in dependencies and sheet not in dependencies[other]:
+                    continue
+                other_data = other.read_bytes()
+                attr_path = other.with_suffix(".attr")
+                other_attrs = attr_path.read_bytes() if features.tile_attributes and attr_path.is_file() else None
+                if other_attrs is not None and len(other_attrs) != len(other_data):
+                    other_attrs = None
+                needed.update(tile_ids(other_data, other_attrs, bank, features.tile_attributes))
+            old = sheet.read_bytes()
+            try:
+                removed, new = clear_image_tiles(old, needed)
+            except (OSError, ValueError) as exc:
+                warnings += (f"{sheet.name}: {exc}",)
+                continue
+            if removed:
+                changes[sheet] = old, new
+                sheets[sheet] = removed
+    return CleanupPlan(changes, map_count, unused, tuple(cleared), tuple(trimmed), sheets, warnings)

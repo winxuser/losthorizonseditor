@@ -37,6 +37,7 @@ from .project_dialog import project_dialog
 from .source_io import asm_lines, write_resize
 from .theme import modal_grab, settings_menu
 from .tilesets import Collision, Doc, TILESET_IDS, browser_index, browser_layout, collision_tint
+from .unused_assets_dialog import open_cleanup
 from .validation import validate_project
 
 
@@ -95,7 +96,8 @@ class App:
             ("Map Editor", self.map_editor),
             ("Usage", self.usage),
             ("New Map", self.new_map),
-            ("New Outdoor", self.new_outdoor)
+            ("New Outdoor", self.new_outdoor),
+            ("Unused Assets…", lambda: open_cleanup(self)),
         ]):
             button = ttk.Button(actions, text=label, command=fn)
             button.grid(row=i // 2, column=i % 2, sticky="ew", padx=2, pady=2)

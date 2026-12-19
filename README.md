@@ -59,6 +59,7 @@ Support may vary depending on the features and engine modifications present in e
 - Tile palette assignment editing for compatible engines.
 - VRAM Bank 0 and Bank 1 support for Lost Horizons.
 - GBC tile attribute editing, including supported flip and priority flags.
+- Unused asset scan and cleanup with previews and backups. The tool checks saved map layouts and borders, preserves block and tile IDs, and lets you protect extra IDs used by custom scripts or engine code.
 
 ### Sprite Editor
 
