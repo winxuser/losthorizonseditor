@@ -104,7 +104,9 @@ def open_cleanup(app):
         for path, ids in result.marked_tiles.items():
             lines.append(f"{path.name} tile slots to mark: {format_ids(ids)}")
         if tiles.get() and not result.marked_tiles:
-            lines.append("No tile slots need a black X.")
+            lines.append("No compiled tile slots need a black X.")
+        for path, ids in result.padding_tiles.items():
+            lines.append(f"{path.name} build padding to keep blank: {format_ids(ids)}")
         if result.warnings:
             lines.extend(("", "Review before cleanup:", *result.warnings))
         if not result.changes:
@@ -172,7 +174,9 @@ def open_cleanup(app):
         for path, ids in current.marked_tiles.items():
             lines.append(f"{path.name} tile slots marked with an X: {format_ids(ids)}")
         if tiles.get() and not current.marked_tiles:
-            lines.append("No tile slots needed a black X.")
+            lines.append("No compiled tile slots needed a black X.")
+        for path, ids in current.padding_tiles.items():
+            lines.append(f"{path.name} build padding kept blank: {format_ids(ids)}")
         show(lines + ["", *(str(path.relative_to(root)) for path in current.changes)])
 
     ttk.Button(footer, text="Scan all tilesets", command=scan_all).pack(side="left")

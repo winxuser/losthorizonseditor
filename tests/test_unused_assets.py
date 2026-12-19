@@ -129,6 +129,22 @@ class CleanupTests(unittest.TestCase):
         result = plan_cleanup(self.root, "house", Features(resize_blocksets=True), remove_tiles=True)
         self.assertNotIn(1, result.marked_tiles.get(self.sheet, ()))
 
+    def test_leaves_trimmed_build_padding_blank(self):
+        self.put("Makefile", "gfx/tilesets/%.2bpp: tools/gfx += --trim-whitespace\n"
+                 "gfx/tilesets/house.2bpp: tools/gfx += --preserve=0x08\n")
+        self.sheet.write_bytes(sprite_png(8, 80, bytes([3]) * 512 + bytes(128)))
+        result = plan_cleanup(self.root, "house", Features(), remove_tiles=True)
+        self.assertEqual(result.marked_tiles[self.sheet], (8,))
+        self.assertEqual(result.padding_tiles[self.sheet], (9,))
+        write_resize(result.changes)
+        self.assertEqual(read_sprite(self.sheet.read_bytes())[2][-64:], bytes(64))
+
+        self.put("Makefile", "gfx/tilesets/%.2bpp: tools/gfx += --trim-whitespace\n")
+        self.sheet.write_bytes(sprite_png(8, 80, bytes([3]) * 512 + bytes(128)))
+        result = plan_cleanup(self.root, "house", Features(), remove_tiles=True)
+        self.assertEqual(result.padding_tiles[self.sheet], (8, 9))
+        self.assertNotIn(self.sheet, result.changes)
+
     def test_marks_already_blank_tile_slots_once(self):
         self.bank1.write_bytes(sprite_png(16, 32, bytes(512)))
         result = plan_cleanup(self.root, "house", self.features, remove_tiles=True)

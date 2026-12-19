@@ -1,6 +1,7 @@
 """Audit saved map references and prepare cleanup without renumbering IDs."""
 
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 import re
 from pathlib import Path
 
@@ -267,25 +268,49 @@ def tile_ids(data, attrs, bank, has_attributes):
     return {t for t, attr in zip(data, attrs) if (attr >> 3 & 1) == bank}
 
 
-def mark_unused_tiles(raw, protected):
+def tileset_build_rules(root):
+    makefile = root / "Makefile"
+    if not makefile.is_file():
+        return ()
+    rules = []
+    for line in makefile.read_text().splitlines():
+        match = re.fullmatch(r"([^:\s]+\.2bpp)\s*:\s*tools/gfx\s*\+=\s*(.*)",
+                             line.split("#", 1)[0].strip())
+        if match:
+            rules.append((match[1].replace("%", "*"), match[2].split()))
+    return tuple(rules)
+
+
+def mark_unused_tiles(raw, protected, build_flags=()):
     width, height, original = read_sprite(raw)
-    columns = width // 8
     pixels = bytearray(original)
     marker = tuple(bytes(3 if x in (y, 7 - y) else 0 for x in range(8)) for y in range(8))
+    starts_by_tile = [
+        [(y + offset) * width + x for offset in range(8)]
+        for y in range(0, height, 8) for x in range(0, width, 8)
+    ]
+    limit = min(TILE_LIMIT, len(starts_by_tile))
+    compiled_count = len(starts_by_tile)
+    if "--trim-whitespace" in build_flags:
+        preserved = {tile for flag in build_flags if flag.startswith("--preserve=")
+                     for tile in literal_ids(flag.split("=", 1)[1])}
+        # Painting these blank PNG slots would make tools/gfx emit extra ROM data.
+        while compiled_count > 1 and compiled_count - 1 not in preserved:
+            if any(any(original[start:start + 8]) for start in starts_by_tile[compiled_count - 1]):
+                break
+            compiled_count -= 1
+    padding = tuple(index for index in range(compiled_count, limit) if index not in protected)
     marked = []
-    for index in range(min(TILE_LIMIT, width * height // 64)):
+    for index, starts in enumerate(starts_by_tile[:min(limit, compiled_count)]):
         if index in protected:
             continue
-        left = index % columns * 8
-        top = index // columns * 8
-        starts = [(top + y) * width + left for y in range(8)]
         rows = [pixels[start:start + 8] for start in starts]
         if all(row == marker_row for row, marker_row in zip(rows, marker)):
             continue
         marked.append(index)
         for start, marker_row in zip(starts, marker):
             pixels[start:start + 8] = marker_row
-    return tuple(marked), sprite_png(width, height, pixels) if marked else raw
+    return tuple(marked), padding, sprite_png(width, height, pixels) if marked else raw
 
 
 @dataclass
@@ -296,6 +321,7 @@ class ProjectReferences:
     script_blocks: set[int]
     engine_tiles: set[int]
     scoped_tiles: dict[str, set[int]]
+    build_rules: tuple
 
 
 def scan_project_references(root):
@@ -316,7 +342,8 @@ def scan_project_references(root):
                     layouts.add(source_path(root, match[1]))
     else:
         layouts = set((root / "maps").rglob("*.blk"))
-    return ProjectReferences(links, labels, layouts, script_blocks, engine_tiles | header_tiles, scoped_tiles)
+    return ProjectReferences(links, labels, layouts, script_blocks, engine_tiles | header_tiles,
+                             scoped_tiles, tileset_build_rules(root))
 
 
 @dataclass
@@ -327,6 +354,7 @@ class CleanupPlan:
     cleared_blocks: tuple[int, ...]
     trimmed_blocks: tuple[int, ...]
     marked_tiles: dict[Path, tuple[int, ...]]
+    padding_tiles: dict[Path, tuple[int, ...]]
     warnings: tuple[str, ...]
 
 
@@ -344,7 +372,7 @@ def plan_cleanup(root, tileset, features, *, remove_blocks=True, remove_tiles=Fa
         warnings += ("A map or border refers to a block beyond the end of this blockset.",)
     protected = used | uncertain | references.script_blocks | set(keep_blocks)
     unused = tuple(block for block in range(count) if block not in protected)
-    changes, cleared, trimmed, sheets = {}, [], [], {}
+    changes, cleared, trimmed, sheets, padding_sheets = {}, [], [], {}, {}
     data, attrs = bytearray(original), bytearray(original_attrs)
     if remove_blocks and not warnings:
         limit = count
@@ -398,12 +426,17 @@ def plan_cleanup(root, tileset, features, *, remove_blocks=True, remove_tiles=Fa
                     other_attrs = None
                 needed.update(tile_ids(other_data, other_attrs, bank, features.tile_attributes))
             old = sheet.read_bytes()
+            binary = sheet.relative_to(root).with_suffix(".2bpp").as_posix()
+            build_flags = [flag for pattern, flags in references.build_rules if fnmatchcase(binary, pattern)
+                           for flag in flags]
             try:
-                marked, new = mark_unused_tiles(old, needed)
+                marked, padding, new = mark_unused_tiles(old, needed, build_flags)
             except (OSError, ValueError) as exc:
                 warnings += (f"{sheet.name}: {exc}",)
                 continue
+            if padding:
+                padding_sheets[sheet] = padding
             if marked:
                 changes[sheet] = old, new
                 sheets[sheet] = marked
-    return CleanupPlan(changes, map_count, unused, tuple(cleared), tuple(trimmed), sheets, warnings)
+    return CleanupPlan(changes, map_count, unused, tuple(cleared), tuple(trimmed), sheets, padding_sheets, warnings)
