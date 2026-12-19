@@ -79,7 +79,7 @@ def tileset_links(root):
     """Map engine tileset constants to their blockset and bank 0 sheet."""
     headers = root / "data/tilesets/tileset_headers.asm"
     if not headers.is_file():
-        return {}, set()
+        return {}, set(), {}
     labels = incbin_labels(root, "gfx/tilesets.asm")
     constants = root / "constants/tileset_constants.asm"
     names = [line.split()[1] for line in asm_lines(constants)
@@ -92,7 +92,7 @@ def tileset_links(root):
                     if re.fullmatch(r"\s*(?:\$[\da-fA-F]+|\d+)\s*", field)
                     for tile in (number(field.strip()),)}
     if len(names) != len(rows):
-        return {}, header_tiles
+        return {}, header_tiles, {}
     links = {}
     for constant, row in zip(names, rows):
         tileset = row[0].strip()
@@ -100,7 +100,7 @@ def tileset_links(root):
         graphics = labels.get(tileset + "_GFX")
         if blockset and blockset.suffix == ".bst" and graphics and graphics.suffix == ".2bpp":
             links[constant] = blockset, graphics.with_suffix(".png")
-    return links, header_tiles
+    return links, header_tiles, dict(zip(names, (row[0].strip() for row in rows)))
 
 
 def map_blocks(root, blockset, links, labels, layouts):
@@ -151,10 +151,85 @@ def map_blocks(root, blockset, links, labels, layouts):
     return used, unknown_layouts, tuple(dict.fromkeys(missing)), mapped
 
 
-def protected_source_ids(root):
+def scoped_tile_table(path, lines, names):
+    """Resolve retail collision, door, and warp entries to their tileset constants."""
+    if path.stem == "pair_collision_tile_ids":
+        result = {}
+        for line in lines:
+            if line.startswith("db ") and line != "db -1":
+                row = re.fullmatch(r"db\s+(\w+)\s*,\s*(\S+)\s*,\s*(\S+)", line)
+                if not row or row[1] not in names or not all(
+                    REFERENCE_NUMBER.fullmatch(field) for field in row.groups()[1:]
+                ):
+                    return None
+                result.setdefault(row[1], set()).update(number(field) for field in row.groups()[1:])
+        return result, set()
+
+    labels = {}
+    for i, line in enumerate(lines):
+        if re.fullmatch(r"\.?\w+::?", line):
+            label = line.rstrip(":")
+            if label in labels:
+                return None
+            labels[label] = i
+    if path.stem == "collision_tile_ids":
+        targets = {constant: name + "_Coll" for constant, name in names.items()}
+        command = "coll_tiles"
+    elif path.stem == "door_tile_ids" and "DoorTileIDPointers" in labels:
+        table = lines[labels["DoorTileIDPointers"] + 1:]
+        end = table.index("db -1") if "db -1" in table else len(table)
+        rows = [re.fullmatch(r"dbw\s+(\w+)\s*,\s*(\.\w+)", line) for line in table[:end]]
+        if not rows or not all(row and row[1] in names for row in rows):
+            return None
+        targets = {row[1]: row[2] for row in rows}
+        command = "door_tiles"
+    elif path.stem == "warp_tile_ids" and "WarpTileIDPointers" in labels:
+        table = lines[labels["WarpTileIDPointers"] + 1:]
+        end = "assert_table_length NUM_TILESETS"
+        if not table or table[0] != "table_width 2" or end not in table:
+            return None
+        rows = [re.fullmatch(r"dw\s+(\.\w+)", line)
+                for line in table[1:table.index(end)]]
+        if len(rows) != len(names) or not all(rows):
+            return None
+        targets = dict(zip(names, (row[1] for row in rows)))
+        command = "warp_tiles"
+    else:
+        return None
+
+    result, covered = {}, set()
+    for constant, label in targets.items():
+        if label not in labels:
+            return None
+        ids = set()
+        for index in range(labels[label] + 1, len(lines)):
+            line = lines[index]
+            if line.rstrip(":") in labels:
+                continue
+            opcode, _, operands = line.partition(" ")
+            if opcode not in ("db", command):
+                return None
+            fields = [field.strip() for field in operands.split(",")] if operands else []
+            if not all(REFERENCE_NUMBER.fullmatch(field) for field in fields):
+                return None
+            ids.update(number(field) for field in fields)
+            covered.add(index)
+            if opcode == command:
+                break
+        else:
+            return None
+        result[constant] = ids
+    unscoped = {tile for i, line in enumerate(lines)
+                if i not in covered and line != "db -1" and line.startswith(("db ", command + " "))
+                for tile in literal_ids(line)}
+    return result, unscoped
+
+
+def protected_source_ids(root, names):
     """Keep literal script operands and tile IDs defined in common engine tables."""
     blocks = {0}
     tiles = {0}
+    scoped_tiles = {}
     for folder in ("scripts", "data/maps", "engine"):
         for path in (root / folder).rglob("*.asm"):
             lines = asm_lines(path)
@@ -162,7 +237,15 @@ def protected_source_ids(root):
                 # A routine can modify a map other than the one it lives in.
                 blocks.update(literal_ids("\n".join(lines)))
     for path in (root / "data/tilesets").glob("*.asm"):
-        for line in asm_lines(path):
+        lines = asm_lines(path)
+        scoped = scoped_tile_table(path, lines, names) if names else None
+        if scoped is not None:
+            by_constant, unscoped = scoped
+            for constant, ids in by_constant.items():
+                scoped_tiles.setdefault(constant, set()).update(ids)
+            tiles.update(unscoped)
+            continue
+        for line in lines:
             if path.stem == "cut_tree_blocks" and line.startswith("db "):
                 blocks.update(number(field) for raw in line[3:].split(",")
                               if REFERENCE_NUMBER.fullmatch(field := raw.strip()))
@@ -174,7 +257,7 @@ def protected_source_ids(root):
         for path in (root / folder).rglob("*.asm"):
             if "tile" in path.stem.lower() and "anim" in path.stem.lower():
                 tiles.update(literal_ids("\n".join(asm_lines(path))))
-    return blocks, tiles
+    return blocks, tiles, scoped_tiles
 
 
 def tile_ids(data, attrs, bank, has_attributes):
@@ -212,12 +295,13 @@ class ProjectReferences:
     layouts: set[Path]
     script_blocks: set[int]
     engine_tiles: set[int]
+    scoped_tiles: dict[str, set[int]]
 
 
 def scan_project_references(root):
     root = root.resolve()
-    links, header_tiles = tileset_links(root)
-    script_blocks, engine_tiles = protected_source_ids(root)
+    links, header_tiles, names = tileset_links(root)
+    script_blocks, engine_tiles, scoped_tiles = protected_source_ids(root, names)
     labels = incbin_labels(root, "maps.asm")
     if any(label.endswith("_Blocks") and path.suffix == ".blk" for label, path in labels.items()):
         # Retail sources leave duplicate .blk files on disk for some maps
@@ -232,7 +316,7 @@ def scan_project_references(root):
                     layouts.add(source_path(root, match[1]))
     else:
         layouts = set((root / "maps").rglob("*.blk"))
-    return ProjectReferences(links, labels, layouts, script_blocks, engine_tiles | header_tiles)
+    return ProjectReferences(links, labels, layouts, script_blocks, engine_tiles | header_tiles, scoped_tiles)
 
 
 @dataclass
@@ -296,6 +380,10 @@ def plan_cleanup(root, tileset, features, *, remove_blocks=True, remove_tiles=Fa
             if not sheet.is_file():
                 continue
             needed = engine_tiles | tile_ids(data, attrs, bank, features.tile_attributes)
+            for constant, ids in references.scoped_tiles.items():
+                link = links.get(constant)
+                if link is None or link[1] == sheet or features.tile_attributes or features.shared_tile_palettes:
+                    needed.update(ids)
             for other in blocksets:
                 if other == paths[0]:
                     continue

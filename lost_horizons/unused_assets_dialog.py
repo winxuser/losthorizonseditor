@@ -159,11 +159,21 @@ def open_cleanup(app):
         app.clip = None
         if app.doc and getattr(app, "loaded", None) == selected.get():
             app.switch()
+            if current.cleared_blocks:
+                app.block = current.cleared_blocks[0]
+                app.zoom_browser()
+                app.draw_edit()
         elif app.doc:
             app.reload()
         invalidate()
-        show(["Cleanup saved. Backup files were created for every changed file.", "",
-              *(str(path.relative_to(root)) for path in current.changes)])
+        lines = ["Cleanup saved. Backup files were created for every changed file.",
+                 f"Cleared block slots: {format_ids(current.cleared_blocks)}",
+                 f"Removed trailing blocks: {format_ids(current.trimmed_blocks)}"]
+        for path, ids in current.marked_tiles.items():
+            lines.append(f"{path.name} tile slots marked with an X: {format_ids(ids)}")
+        if tiles.get() and not current.marked_tiles:
+            lines.append("No tile slots needed a black X.")
+        show(lines + ["", *(str(path.relative_to(root)) for path in current.changes)])
 
     ttk.Button(footer, text="Scan all tilesets", command=scan_all).pack(side="left")
     ttk.Button(footer, text="Preview cleanup", command=preview_selected).pack(side="left", padx=6)

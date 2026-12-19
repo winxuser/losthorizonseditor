@@ -102,6 +102,33 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(data[64:128], marker)
         self.assertEqual(data[256:320], marker)
 
+    def test_other_tilesets_tile_tables_only_protect_their_own_graphics(self):
+        self.put("gfx/tilesets.asm",
+                 'Home_GFX:: INCBIN "gfx/tilesets/house.2bpp"\n'
+                 'Gate_GFX:: INCBIN "gfx/tilesets/gate.2bpp"\n'
+                 'Home_Block:: INCBIN "gfx/blocksets/house.bst"\n'
+                 'Gate_Block:: INCBIN "gfx/blocksets/gate.bst"\n')
+        self.put("data/tilesets/collision_tile_ids.asm",
+                 "Home_Coll::\n coll_tiles $04\nGate_Coll::\n coll_tiles $01\n")
+        self.put("data/tilesets/door_tile_ids.asm",
+                 "DoorTileIDPointers:\n dbw HOUSE, .Shared\n dbw GATE, .Gate\n db -1\n"
+                 ".Shared:\n door_tiles $05\n.Gate:\n door_tiles $01\n")
+        self.put("data/tilesets/warp_tile_ids.asm",
+                 "WarpTileIDPointers:\n table_width 2\n dw .Shared\n dw .Gate\n"
+                 " assert_table_length NUM_TILESETS\n"
+                 ".Shared:\n db $07\n.Gate:\n warp_tiles $06\n")
+        self.put("data/tilesets/pair_collision_tile_ids.asm",
+                 "TilePairCollisionsLand::\n db GATE, $01, $06\n db -1\n")
+        result = plan_cleanup(self.root, "house", Features(resize_blocksets=True), remove_tiles=True)
+        self.assertEqual(result.marked_tiles[self.sheet], (1,))
+
+        # A missing warp pointer falls back to protecting that entire table.
+        self.put("data/tilesets/warp_tile_ids.asm",
+                 "WarpTileIDPointers:\n table_width 2\n dw .Missing\n dw .Gate\n"
+                 " assert_table_length NUM_TILESETS\n.Gate:\n warp_tiles $01\n")
+        result = plan_cleanup(self.root, "house", Features(resize_blocksets=True), remove_tiles=True)
+        self.assertNotIn(1, result.marked_tiles.get(self.sheet, ()))
+
     def test_marks_already_blank_tile_slots_once(self):
         self.bank1.write_bytes(sprite_png(16, 32, bytes(512)))
         result = plan_cleanup(self.root, "house", self.features, remove_tiles=True)
