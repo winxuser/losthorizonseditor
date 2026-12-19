@@ -184,23 +184,25 @@ def tile_ids(data, attrs, bank, has_attributes):
     return {t for t, attr in zip(data, attrs) if (attr >> 3 & 1) == bank}
 
 
-def clear_image_tiles(raw, protected):
+def mark_unused_tiles(raw, protected):
     width, height, original = read_sprite(raw)
     columns = width // 8
     pixels = bytearray(original)
-    removed = []
+    marker = tuple(bytes(3 if x in (y, 7 - y) else 0 for x in range(8)) for y in range(8))
+    marked = []
     for index in range(min(TILE_LIMIT, width * height // 64)):
         if index in protected:
             continue
         left = index % columns * 8
         top = index // columns * 8
         starts = [(top + y) * width + left for y in range(8)]
-        if not any(any(pixels[start:start + 8]) for start in starts):
+        rows = [pixels[start:start + 8] for start in starts]
+        if all(row == marker_row for row, marker_row in zip(rows, marker)):
             continue
-        removed.append(index)
-        for start in starts:
-            pixels[start:start + 8] = bytes(8)
-    return tuple(removed), sprite_png(width, height, pixels) if removed else raw
+        marked.append(index)
+        for start, marker_row in zip(starts, marker):
+            pixels[start:start + 8] = marker_row
+    return tuple(marked), sprite_png(width, height, pixels) if marked else raw
 
 
 @dataclass
@@ -240,7 +242,7 @@ class CleanupPlan:
     unused_blocks: tuple[int, ...]
     cleared_blocks: tuple[int, ...]
     trimmed_blocks: tuple[int, ...]
-    cleared_tiles: dict[Path, tuple[int, ...]]
+    marked_tiles: dict[Path, tuple[int, ...]]
     warnings: tuple[str, ...]
 
 
@@ -309,11 +311,11 @@ def plan_cleanup(root, tileset, features, *, remove_blocks=True, remove_tiles=Fa
                 needed.update(tile_ids(other_data, other_attrs, bank, features.tile_attributes))
             old = sheet.read_bytes()
             try:
-                removed, new = clear_image_tiles(old, needed)
+                marked, new = mark_unused_tiles(old, needed)
             except (OSError, ValueError) as exc:
                 warnings += (f"{sheet.name}: {exc}",)
                 continue
-            if removed:
+            if marked:
                 changes[sheet] = old, new
-                sheets[sheet] = removed
+                sheets[sheet] = marked
     return CleanupPlan(changes, map_count, unused, tuple(cleared), tuple(trimmed), sheets, warnings)

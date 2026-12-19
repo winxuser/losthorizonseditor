@@ -47,7 +47,7 @@ def open_cleanup(app):
     ttk.Combobox(options, textvariable=selected, values=names, state="readonly").grid(row=0, column=1, sticky="ew")
     ttk.Checkbutton(options, text="Clear unused blocks and trim the end if supported",
                     variable=blocks).grid(row=1, column=1, sticky="w")
-    ttk.Checkbutton(options, text="Clear unused tile graphics",
+    ttk.Checkbutton(options, text="Mark unused tile slots with a black X",
                     variable=tiles).grid(row=2, column=1, sticky="w")
     for row, (label, variable) in enumerate(
         (("Keep block IDs (hex)", keep_blocks), ("Keep tile IDs (hex)", keep_tiles)), 3
@@ -101,10 +101,10 @@ def open_cleanup(app):
             f"Block slots to clear: {format_ids(result.cleared_blocks)}",
             f"Trailing blocks to remove: {format_ids(result.trimmed_blocks)}",
         ]
-        for path, ids in result.cleared_tiles.items():
-            lines.append(f"{path.name} tile slots to clear: {format_ids(ids)}")
-        if tiles.get() and not result.cleared_tiles:
-            lines.append("No tile graphics to clear.")
+        for path, ids in result.marked_tiles.items():
+            lines.append(f"{path.name} tile slots to mark: {format_ids(ids)}")
+        if tiles.get() and not result.marked_tiles:
+            lines.append("No tile slots need a black X.")
         if result.warnings:
             lines.extend(("", "Review before cleanup:", *result.warnings))
         if not result.changes:
@@ -132,10 +132,10 @@ def open_cleanup(app):
             except (OSError, ValueError) as exc:
                 lines.append(f"{name}: {exc}")
                 continue
-            count = sum(map(len, result.cleared_tiles.values()))
+            count = sum(map(len, result.marked_tiles.values()))
             lines.append(f"{name}: {len(result.unused_blocks)} unused blocks, "
                          f"{len(result.cleared_blocks)} to clear, {len(result.trimmed_blocks)} to trim"
-                         + (f", {count} tile slots to clear" if tiles.get() else "")
+                         + (f", {count} tile slots to mark" if tiles.get() else "")
                          + (" | review required" if result.warnings else ""))
         show(lines)
 

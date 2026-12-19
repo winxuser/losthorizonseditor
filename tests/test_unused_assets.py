@@ -85,11 +85,32 @@ class CleanupTests(unittest.TestCase):
         self.attr_path.write_bytes(attrs)
         result = plan_cleanup(self.root, "house", self.features, remove_tiles=True, keep_tiles={3})
         self.assertNotIn(self.sheet, result.changes)
-        self.assertEqual(result.cleared_tiles[self.bank1], (1, 4, 5, 6))
+        self.assertEqual(result.marked_tiles[self.bank1], (1, 4, 5, 6))
         width, height, data = read_sprite(result.changes[self.bank1][1])
         self.assertEqual((width, height), (8, 64))
         self.assertEqual(data[128:192], bytes([3]) * 64)
-        self.assertEqual(data[64:128], bytes(64))
+        marker = bytes([
+            3, 0, 0, 0, 0, 0, 0, 3,
+            0, 3, 0, 0, 0, 0, 3, 0,
+            0, 0, 3, 0, 0, 3, 0, 0,
+            0, 0, 0, 3, 3, 0, 0, 0,
+            0, 0, 0, 3, 3, 0, 0, 0,
+            0, 0, 3, 0, 0, 3, 0, 0,
+            0, 3, 0, 0, 0, 0, 3, 0,
+            3, 0, 0, 0, 0, 0, 0, 3,
+        ])
+        self.assertEqual(data[64:128], marker)
+        self.assertEqual(data[256:320], marker)
+
+    def test_marks_already_blank_tile_slots_once(self):
+        self.bank1.write_bytes(sprite_png(16, 32, bytes(512)))
+        result = plan_cleanup(self.root, "house", self.features, remove_tiles=True)
+        self.assertIn(1, result.marked_tiles[self.bank1])
+        _, _, data = read_sprite(result.changes[self.bank1][1])
+        self.assertEqual(data[:16], bytes(8) + bytes([3, 0, 0, 0, 0, 0, 0, 3]))
+        write_resize(result.changes)
+        again = plan_cleanup(self.root, "house", self.features, remove_tiles=True)
+        self.assertFalse(again.changes)
 
     def test_incomplete_map_data_blocks_cleanup(self):
         (self.root / "data/maps/objects/Home.asm").unlink()
