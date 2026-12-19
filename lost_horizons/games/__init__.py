@@ -4,6 +4,8 @@ from importlib import import_module
 from pkgutil import iter_modules
 import warnings
 
+from .features import Features
+
 # Stable IDs and display names for the built-in game formats.
 BUILTIN_PROFILES = {
     "vanilla": ("vanilla", "Pokémon Red / Blue"),
@@ -23,14 +25,17 @@ def discover_adapters():
             continue
         try:
             adapter = import_module(f".{name}", __name__)
-        except (ImportError, OSError) as exc:
+        except Exception as exc:
             warnings.warn(f"Skipping game module {name}: {exc}", RuntimeWarning)
             continue
         default_id, default_label = BUILTIN_PROFILES.get(name, (None, None))
         profile_id = getattr(adapter, "PROFILE_ID", default_id)
         label = getattr(adapter, "PROFILE_NAME", default_label)
-        if not profile_id or not label or not callable(getattr(adapter, "matches", None)):
-            warnings.warn(f"Skipping game module {name}: missing profile metadata or matches()", RuntimeWarning)
+        if not isinstance(profile_id, str) or not profile_id or not isinstance(label, str) or not label:
+            warnings.warn(f"Skipping game module {name}: invalid profile ID or label", RuntimeWarning)
+            continue
+        if not callable(getattr(adapter, "matches", None)) or not isinstance(getattr(adapter, "FEATURES", None), Features):
+            warnings.warn(f"Skipping game module {name}: requires matches() and FEATURES", RuntimeWarning)
             continue
         if profile_id in adapters:
             warnings.warn(f"Skipping duplicate game profile {profile_id} from {name}", RuntimeWarning)
