@@ -92,7 +92,7 @@ Support may vary depending on the features and engine modifications present in e
 - Direct access from the Sprite Editor.
 - Source-aware palette loading and saving.
 
-Original Red, Blue and Yellow projects retain their existing palette systems. Palette assignment editing is available where supported, without requiring changes to the original game engine.
+Original Red, Blue and Yellow projects can browse palette colours and preview sprites in the Palette Editor. Use the Sprite Editor to change supported in-game palette assignments.
 
 ### Town Map Editor
 

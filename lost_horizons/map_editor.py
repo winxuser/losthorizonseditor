@@ -42,7 +42,7 @@ from .tilesets import Doc, browser_index, browser_layout, walk_edge
 
 class MapEditor:
 
-    def __init__(self, app, catalog):
+    def __init__(self, app, catalog, *, standalone=False):
         self.app = app
         self.catalog = map_catalog(app.root)
         self.path = None
@@ -63,7 +63,8 @@ class MapEditor:
         self.win = tk.Toplevel(app.w)
         self.win.title("Lost Horizons | Map Editor")
         self.win.geometry("1100x760")
-        self.win.transient(app.w)
+        if not standalone:
+            self.win.transient(app.w)
         settings_menu(self.win)
         top = ttk.Frame(self.win)
         top.pack(fill="x")
@@ -684,6 +685,7 @@ class MapEditor:
                 return
         self.loaded = target
         self.path, self.width, self.height, _ = self.catalog[self.loaded]
+        self.shared_layout = sum(path == self.path for path, _, _, _ in self.catalog.values()) > 1
         self.resize_pending = None
         self.saved = self.path.read_bytes()
         self.data = bytearray(self.saved)
@@ -717,6 +719,9 @@ class MapEditor:
         return bytes(self.data), self.width, self.height, self.resize_pending, self.event_raw, self.script_raw
 
     def resize_dialog(self):
+        if self.shared_layout:
+            messagebox.showinfo("Resize", "Give this map its own layout before resizing.", parent=self.win)
+            return
         if self.event_raw != self.event_saved or self.script_raw != self.script_saved:
             messagebox.showinfo(
                 "Resize",
@@ -1277,7 +1282,10 @@ class MapEditor:
         self.update_info()
 
     def update_info(self):
-        self.info.set(f"{self.width} × {self.height} | Brush {self.brush:02X} | " + ("Unsaved resize" if self.resize_pending else "Unsaved" if bytes(self.data) != self.saved or self.event_raw != self.event_saved or self.script_raw != self.script_saved else "Saved"))
+        state = ("Unsaved resize" if self.resize_pending else "Unsaved"
+                 if bytes(self.data) != self.saved or self.event_raw != self.event_saved or self.script_raw != self.script_saved else "Saved")
+        layout_note = " | Shared layout" if self.shared_layout else ""
+        self.info.set(f"{self.width} × {self.height} | Brush {self.brush:02X} | {state}{layout_note}")
 
     def draw_selection(self):
         self.map.delete("selection")

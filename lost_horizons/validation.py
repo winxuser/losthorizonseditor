@@ -9,6 +9,7 @@ from .map_data import (
     OPPOSITE,
     blockset_name,
     map_ids,
+    map_layouts,
     parse_events,
     resize_limits,
 )
@@ -30,6 +31,7 @@ def validate_project(root, profile):
         issues.append((level, str(where), detail))
     try:
         ids = map_ids(root)
+        layouts = map_layouts(root)
         dims = {m[1]: (int(m[2]), int(m[3])) for l in asm_lines(root / "constants/map_constants.asm") if (m := re.match(r"map_const\s+(\w+)\s*,\s*(\d+)\s*,\s*(\d+)\b", l))}
     except(OSError, ValueError) as exc:
         return [("Error", "Map constants", str(exc))], 0
@@ -86,7 +88,7 @@ def validate_project(root, profile):
             count = blocksets.get(tsname)
             if count is None:
                 add("Warning", name, "Tileset blockset not recognised: " + ts)
-            blk = root / "maps" / (name + ".blk")
+            blk = layouts.get(name, root / "maps" / (name + ".blk"))
             if not blk.exists():
                 add("Warning", name, "No same-name .blk file; may use shared layout.")
             else:

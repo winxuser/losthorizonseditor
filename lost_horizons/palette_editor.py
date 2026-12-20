@@ -8,7 +8,8 @@ from PIL import Image, ImageTk
 
 from . import theme
 from .graphics import read_sprite
-from .games import _pokered_gbc as pokered_gbc
+from .palette_data import RGBPaletteSource
+from .sprite_assets import sprite_category, sprite_paths
 from .profiles import detect_profile, get_game
 from .source_io import write_resize
 from .theme import settings_menu
@@ -18,9 +19,9 @@ class PaletteEditor:
     def __init__(self, w, root):
         self.w, self.root = w, root
         self.profile = detect_profile(root)
-        game = get_game(self.profile)
-        self.game = game if game.FEATURES.edit_rgb else pokered_gbc
-        self.load_documents = self.game.palette_documents
+        self.game = get_game(self.profile)
+        self.editable = self.game.FEATURES.edit_rgb
+        self.load_documents = self.game.palette_documents if self.editable else self.retail_documents
         self.docs, errors = self.load_documents(root)
         self.file = self.group = self.index = 0
         self.undo, self.redo = [], []
@@ -44,10 +45,12 @@ class PaletteEditor:
                               ("Undo", lambda: self.history(False)), ("Redo", lambda: self.history(True)),
                               ("Copy palette", self.copy), ("Paste palette", self.paste),
                               ("Reset palette", self.reset), ("Preview PNG", self.open_preview)):
-            ttk.Button(top, text=label, command=action).pack(side="left", padx=2)
+            enabled = self.editable or label in ("Editors", "Copy palette", "Preview PNG")
+            ttk.Button(top, text=label, command=action,
+                       state="normal" if enabled else "disabled").pack(side="left", padx=2)
         self.status = tk.StringVar()
         self.source = ttk.Combobox(w, state="readonly",
-                                   values=[str(doc.path.relative_to(root)) for doc,_ in self.docs])
+                                   values=self.source_labels())
         self.source.pack(fill="x", padx=12, pady=6)
         self.source.bind("<<ComboboxSelected>>", self.select_file)
         body = ttk.Panedwindow(w, orient="horizontal")
@@ -71,11 +74,14 @@ class PaletteEditor:
         controls = ttk.Frame(right)
         controls.pack(fill="x", pady=8)
         self.channels = [tk.StringVar(value="0") for _ in range(3)]
+        channel_state = "normal" if self.editable else "readonly"
         for label, var in zip("RGB", self.channels):
             ttk.Label(controls, text=label).pack(side="left", padx=4)
-            ttk.Spinbox(controls, from_=0, to=31, textvariable=var, width=4).pack(side="left")
-        ttk.Button(controls, text="Apply RGB", command=self.apply).pack(side="left", padx=8)
-        ttk.Button(controls, text="Colour picker", command=self.pick).pack(side="left")
+            ttk.Spinbox(controls, from_=0, to=31, textvariable=var, width=4,
+                        state=channel_state).pack(side="left")
+        if self.editable:
+            ttk.Button(controls, text="Apply RGB", command=self.apply).pack(side="left", padx=8)
+            ttk.Button(controls, text="Colour picker", command=self.pick).pack(side="left")
         preview_controls = ttk.Frame(right)
         preview_controls.pack(fill="x", pady=(4, 2))
         ttk.Label(preview_controls, text="Sprite preview").pack(side="left")
@@ -112,6 +118,59 @@ class PaletteEditor:
         w.bind("<Control-z>", lambda _: self.history(False))
         w.bind("<Control-y>", lambda _: self.history(True))
 
+    def source_labels(self):
+        if self.editable:
+            return [str(doc.path.relative_to(self.root)) for doc, _ in self.docs]
+        return [f"{label} | {doc.path.name}" for (doc, _), label in zip(self.docs, self.retail_labels)]
+
+    def retail_documents(self, root):
+        path = root / "data/sgb/sgb_palettes.asm"
+        docs, errors = [], []
+        self.retail_labels = []
+        tables = [("sgb", "Super Game Boy")]
+        if self.profile == "yellow":
+            tables.append(("cgb", "Game Boy Color"))
+        for kind, label in tables:
+            try:
+                doc = RGBPaletteSource(path, kind)
+            except (OSError, ValueError) as exc:
+                errors.append(f"{label}: {exc}")
+                continue
+            self.retail_labels.append(label)
+            docs.append((doc, [f"{i:02X} | {name or 'Palette'}"
+                               for i, name in enumerate(doc.names)]))
+        return docs, errors
+
+    def preview_candidates(self, doc, group):
+        if self.preview_index is None:
+            if self.editable:
+                self.preview_index = self.game.palette_preview_index(self.root)
+            else:
+                self.preview_index = self.retail_preview_index()
+        if self.editable:
+            return self.game.preview_candidates(doc, group, self.preview_index)
+        return self.preview_index.get(doc.names[group], [])
+
+    def retail_preview_index(self):
+        index = {}
+        read_assignment = getattr(self.game, "pokemon_palette_entry", None)
+        read_trainer = getattr(self.game, "trainer_palette_entry", None)
+        trainer = read_trainer(self.root) if read_trainer else None
+        fixed_palette = getattr(self.game, "yellow_fixed_sprite_palette", None)
+        for path in sprite_paths(self.root, self.game.FEATURES.extra_sprite_folders):
+            category = sprite_category(self.root, path)
+            fixed = fixed_palette(self.root, path) if fixed_palette else None
+            if fixed:
+                name = fixed[0]
+            else:
+                entry = trainer if category == "Trainers" else (
+                    read_assignment(self.root, path) if read_assignment else None)
+                if not entry:
+                    continue
+                name = entry[3]
+            index.setdefault(name, []).append(path)
+        return index
+
     def current(self):
         return self.docs[self.file][0] if self.docs else None
 
@@ -145,9 +204,7 @@ class PaletteEditor:
             self.sample=self.manual_sample
             self.preview_name.set("Manual preview" if self.sample else "Choose Preview PNG to load an image.")
         elif len(doc.groups[self.group])==4:
-            if self.preview_index is None:
-                self.preview_index=self.game.palette_preview_index(self.root)
-            self.preview_paths=self.game.preview_candidates(doc, self.group, self.preview_index)
+            self.preview_paths = self.preview_candidates(doc, self.group)
             self.preview_paths = sorted(set(self.preview_paths))
             if self.preview_paths and self.preview_mode.get() == "All affected sprites":
                 for path in self.preview_paths:
@@ -205,8 +262,11 @@ class PaletteEditor:
         for var, v in zip(self.channels, colors[self.index]):
             var.set(str(v))
         self.draw_preview()
-        count = sum(d.colors!=d.original for d,_ in self.docs)
-        self.status.set(f"{count} modified source file(s). Shared palette colours affect every reference. RGB range: 0–31.")
+        if self.editable:
+            count = sum(d.colors != d.original for d, _ in self.docs)
+            self.status.set(f"{count} modified source file(s). Shared palette colours affect every reference. RGB range: 0–31.")
+        else:
+            self.status.set("Read-only palette colours. Change supported in-game assignments in the Sprite Editor.")
 
     def draw_preview(self):
         doc = self.current()
@@ -249,13 +309,10 @@ class PaletteEditor:
     def focus_sprite(self, path, palette=""):
         if not path or not self.docs:
             return
-        if self.preview_index is None:
-            self.preview_index = self.game.palette_preview_index(self.root)
-        candidates = self.game.preview_candidates
         matches = []
         for f, (doc, labels) in enumerate(self.docs):
             for g in range(len(doc.groups)):
-                if path in candidates(doc, g, self.preview_index):
+                if path in self.preview_candidates(doc, g):
                     name = doc.names[g]
                     # Prefer the exact assigned palette, then normal context.
                     exact = name == palette or name == "PAL_OW_" + palette.removeprefix("SPR_PAL_").replace("ORANGE", "RED")
@@ -272,7 +329,7 @@ class PaletteEditor:
 
     def modify(self, values):
         doc = self.current()
-        if not doc:
+        if not self.editable or not doc:
             return
         ids = doc.groups[self.group]
         if len(values)!=len(ids) or any(len(c)!=3 or any(not 0<=v<=31 for v in c) for c in values):
@@ -354,6 +411,8 @@ class PaletteEditor:
                 messagebox.showerror("Preview",str(exc),parent=self.w)
 
     def save(self):
+        if not self.editable:
+            return True
         changes={doc.path:(doc.raw,doc.replacement()) for doc,_ in self.docs if doc.colors!=doc.original}
         if not changes:
             return True

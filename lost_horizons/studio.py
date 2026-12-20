@@ -39,7 +39,7 @@ def editor_dialog(w, root, profile):
         ("map", "Map Editor", True),
         ("tileset", "Tileset Editor", True),
         ("sprites", "Sprite Editor", True),
-        ("palette", "Palette Editor (retail: assignments only)" if not features.edit_rgb else "Palette Editor", features.edit_rgb),
+        ("palette", "Palette Editor" if features.edit_rgb else "Palette Editor (read-only colours)", True),
         ("town", "Town Map Editor (Nihon)" if features.raw_town_map else "Town Map Editor", True),
         ("project", "Back to game selection", True)
     ):
@@ -73,7 +73,12 @@ def launch_studio():
         window = tk.Toplevel(w)
         w.withdraw()
         if selected == "map":
+            window.withdraw()
             editor = App(window, root)
+            map_editor = editor.map_editor(standalone=True)
+            if map_editor:
+                w.wait_window(map_editor.win)
+            window.destroy()
         elif selected == "tileset":
             editor = TilesetEditor(window, root)
         elif selected == "palette":
@@ -88,7 +93,8 @@ def launch_studio():
                 continue
         else:
             editor = SpriteEditor(window, root)
-        w.wait_window(window)
+        if selected != "map":
+            w.wait_window(window)
         choice = (editor.root, detect_profile(editor.root))
         w.deiconify()
     w.destroy()

@@ -1200,7 +1200,7 @@ class App:
         ttk.Button(form, text="Cancel", command=win.destroy).grid(row=11, column=0, sticky="w")
         modal_grab(win)
 
-    def map_editor(self):
+    def map_editor(self, *, standalone=False):
         if not self.doc:
             return
         if not self.save():
@@ -1213,7 +1213,7 @@ class App:
         if not catalog:
             messagebox.showinfo("Maps", "No recognised maps in this project.")
             return
-        MapEditor(self, catalog)
+        return MapEditor(self, catalog, standalone=standalone)
 
     def save(self):
         if not self.doc:

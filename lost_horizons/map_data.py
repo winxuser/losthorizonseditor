@@ -3,7 +3,7 @@
 import re
 
 from .profiles import grouped_map_engine
-from .source_io import asm_lines
+from .source_io import asm_lines, incbin_labels
 from .tilesets import NAMES, TILESET_IDS
 
 
@@ -50,7 +50,13 @@ def blockset_name(root, ts):
     return NAMES[TILESET_IDS.index(ts)]
 
 
+def map_layouts(root):
+    return {label.removesuffix("_Blocks"): path for label, path in incbin_labels(root, "maps.asm").items()
+            if label.endswith("_Blocks") and path.suffix == ".blk"}
+
+
 def map_catalog(root):
+    layouts = map_layouts(root)
     dims = {}
     for line in asm_lines(root / "constants/map_constants.asm"):
         m = re.match(r"map_const\s+(\w+)\s*,\s*(\d+)\s*,\s*(\d+)\b", line)
@@ -65,7 +71,7 @@ def map_catalog(root):
             name, constant, ts = m.groups()
             if ts not in TILESET_IDS or constant not in dims:
                 continue
-            path = root / "maps" / (name + ".blk")
+            path = layouts.get(name, root / "maps" / (name + ".blk"))
             w, hgt = dims[constant]
             if path.is_file() and w > 0 and hgt > 0 and path.stat().st_size == w * hgt:
                 result[name] = (path, w, hgt, blockset_name(root, ts))
@@ -159,6 +165,10 @@ def resize_limits(root):
 
 def resize_plan(root, name, w, h, nw, nh, west, north):
     """Return path -> (original, replacement), preserving unrelated source."""
+    layouts = map_layouts(root)
+    layout = layouts.get(name, root / "maps" / (name + ".blk"))
+    if any(other != name and path == layout for other, path in layouts.items()):
+        raise ValueError("This layout is shared by multiple maps. Give this map its own layout before resizing.")
     changes = {}
     warnings = []
 

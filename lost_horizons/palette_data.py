@@ -19,14 +19,15 @@ class RGBPaletteSource:
         group = []
         label = ""
         offset = 0
-        inside = kind != "sgb"
+        table = {"sgb": "SuperPalettes", "cgb": "CGBBasePalettes"}.get(kind)
+        inside = table is None
         size = 2 if kind == "roof" else 4
         for line in self.text.splitlines(keepends=True):
             code, _, comment = line.partition(";")
             m = re.fullmatch(r"\s*(\w+)::?\s*", code)
             if m:
-                if kind == "sgb":
-                    if m[1] == "SuperPalettes":
+                if table:
+                    if m[1] == table:
                         inside = True
                     elif inside:
                         break

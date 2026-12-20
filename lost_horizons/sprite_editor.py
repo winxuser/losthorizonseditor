@@ -184,8 +184,7 @@ class SpriteEditor:
         self.assignment_box.pack(side="left", padx=5)
         self.assignment_box.bind("<<ComboboxSelected>>", self.assignment_changed)
         ttk.Label(center, textvariable=self.assignment_status).pack(anchor="w")
-        if self.game.FEATURES.edit_rgb:
-            ttk.Button(center, text="Open Palette Editor…", command=self.open_palette_editor).pack(anchor="w", pady=(3, 0))
+        ttk.Button(center, text="Open Palette Editor…", command=self.open_palette_editor).pack(anchor="w", pady=(3, 0))
 
         if self.profile == "attributes":
             row = ttk.Frame(center)
@@ -956,8 +955,6 @@ class SpriteEditor:
                 messagebox.showerror("Export sprite", str(exc), parent=self.w)
 
     def open_palette_editor(self):
-        if not self.game.FEATURES.edit_rgb:
-            return
         if bytes(self.pixels) != self.saved or self.assignment_dirty():
             if not messagebox.askyesno("Save sprite first",
                     "Save the current sprite and palette assignment before opening the Palette Editor?",
@@ -977,7 +974,7 @@ class SpriteEditor:
             self.overworld_choices = self.read_palette_choices(pokered_gbc.gbc_overworld_choices)
             self.palettes.update(self.battle_choices)
             self.palettes.update(self.overworld_choices)
-        else:
+        elif self.profile == "attributes":
             self.lh_presets = lost_horizons.lh_presets(self.root)
         self.preview_box.configure(values=list(self.palettes))
         if self.path:
