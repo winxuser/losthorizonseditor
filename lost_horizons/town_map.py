@@ -63,12 +63,18 @@ class TownMapSource:
         self.dimensions = {}
         for m in re.finditer(rb"(?m)^\s*map_const[ \t]+(\w+)[ \t]*,[ \t]*(\d+)[ \t]*,[ \t]*(\d+)", (root/"constants/map_constants.asm").read_bytes()):
             self.dimensions[m[1].decode()] = (int(m[2])*2,int(m[3])*2)
-        for m in re.finditer(rb"(?m)^[ \t]*(outdoor_map|indoor_map)[ \t]+(?:(\w+)[ \t]*,[ \t]*)?(\d+)[ \t]*,[ \t]*(\d+)[ \t]*,[ \t]*(\w+)[ \t]*(?:;[^\r\n]*)?$", self.raw[self.entries]):
+        marker_pattern = (
+            rb"(?m)^[ \t]*(outdoor_map|external_map|indoor_map|internal_map)[ \t]+"
+            rb"(?:(\w+)[ \t]*,[ \t]*)?(\d+)[ \t]*,[ \t]*(\d+)[ \t]*,[ \t]*(\w+)"
+            rb"[ \t]*(?:;[^\r\n]*)?\r?$"
+        )
+        for m in re.finditer(marker_pattern, self.raw[self.entries]):
             if self.raw_layout:
                 sections = list(re.finditer(rb"(?m)^(\w+)::?", self.raw[self.entries][:m.start()]))
                 if not sections or sections[-1][1] not in (b"ExternalMapEntries", b"InternalMapEntries"):
                     continue
-            self.locations.append((m[1].decode(),(m[2] or m[5]).decode(),m[5].decode(),int(m[3]),int(m[4]),m.span(3),m.span(4)))
+            kind = "outdoor_map" if m[1] in (b"outdoor_map", b"external_map") else "indoor_map"
+            self.locations.append((kind,(m[2] or m[5]).decode(),m[5].decode(),int(m[3]),int(m[4]),m.span(3),m.span(4)))
         if not self.locations or any(not (0<=r[3]<=15 and 0<=r[4]<=15) for r in self.locations):
             raise ValueError("Unsupported town map location table.")
         for m in re.finditer(rb'(?m)^(\w+)::?[ \t]+db[ \t]+"([^"\r\n]*?)@"',self.raw[self.names]):
@@ -140,6 +146,18 @@ class TownMapSource:
         return changes
 
 
+def town_map_palettes(root, game):
+    extra_tile = game.FEATURES.town_map_extra_palette_tile
+    if extra_tile is not None:
+        palettes = dict(sgb_palette_entries(root))
+        if "PAL_TOWNMAP" not in palettes or "PAL_TOWNMAP2" not in palettes:
+            raise ValueError("Cannot find both GBC town map palettes in source.")
+        return palettes["PAL_TOWNMAP"], palettes["PAL_TOWNMAP2"]
+    read_palette = getattr(game, "town_map_palette", None)
+    colors = read_palette(root) if read_palette else None
+    return colors or DMG, DMG
+
+
 def town_map_graphics(root, profile, edited_pixels=None):
     path = root / "gfx/town_map/town_map.png"
     width, height, pixels = read_sprite(path.read_bytes())
@@ -147,19 +165,14 @@ def town_map_graphics(root, profile, edited_pixels=None):
         if len(edited_pixels) != width * height:
             raise ValueError("Incorrect town map graphics size.")
         pixels = edited_pixels
-    features = get_game(profile).FEATURES
+    game = get_game(profile)
+    features = game.FEATURES
     if features.raw_town_map:
         if not 1 <= width * height // 64 <= 256:
             raise ValueError("Unsupported town map graphics size.")
     elif width * height != 1024:
         raise ValueError("Expected 16 town map tiles.")
-    colors = DMG
-    extra = DMG
-    if features.town_map_extra_palette_tile is not None:
-        palettes = dict(sgb_palette_entries(root))
-        if "PAL_TOWNMAP" not in palettes or "PAL_TOWNMAP2" not in palettes:
-            raise ValueError("Cannot find both GBC town map palettes in source.")
-        colors, extra = palettes["PAL_TOWNMAP"], palettes["PAL_TOWNMAP2"]
+    colors, extra = town_map_palettes(root, game)
     tiles = []
     for y in range(0, height, 8):
         for x in range(0, width, 8):
@@ -187,8 +200,9 @@ class TownMapEditor:
         self.tile_clipboard = None
         self.tile_window = None
         self.show_markers = tk.BooleanVar(value=True)
-        self.profile = detect_profile(root)
-        self.features = get_game(self.profile).FEATURES
+        self.profile = self.source.profile
+        self.game = get_game(self.profile)
+        self.features = self.game.FEATURES
         self.graphics = [im.resize((24,24), Image.Resampling.NEAREST)
                          for im in town_map_graphics(root, self.profile)]
         self.images=[ImageTk.PhotoImage(im) for im in self.graphics]
@@ -302,13 +316,9 @@ class TownMapEditor:
         canvas.pack(padx=10,pady=8)
         swatches=tk.Frame(win);swatches.pack()
         buttons=[]
-        def palette():
-            if self.features.town_map_extra_palette_tile is None:
-                return DMG
-            palettes=dict(sgb_palette_entries(self.root))
-            return palettes["PAL_TOWNMAP2" if tile.get()==self.features.town_map_extra_palette_tile else "PAL_TOWNMAP"]
+        base_colors, extra_colors = town_map_palettes(self.root, self.game)
         def draw_pixels():
-            colors=palette()
+            colors = extra_colors if tile.get() == self.features.town_map_extra_palette_tile else base_colors
             label.set(f"Tile {tile.get()} | {self.source.tiles.count(tile.get())} map uses")
             canvas.delete("all")
             for i,v in enumerate(self.source.tile_pixels(tile.get())):

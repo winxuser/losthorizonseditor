@@ -9,6 +9,7 @@ from ._pokemon_yellow import (
     pokemon_palette_entry,
     preview_map_colors,
     sprite_preview_colors,
+    town_map_palette,
     trainer_palette_entry,
     yellow_fixed_sprite_palette,
 )

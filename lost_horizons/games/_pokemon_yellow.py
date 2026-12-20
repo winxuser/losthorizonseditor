@@ -1,6 +1,7 @@
 """Pokémon Yellow disassembly rules."""
 
 from ..features import Features
+from ..palette_data import sgb_palette_entries
 from ..profiles import matches_yellow as matches
 from ..retail import (
     map_colors,
@@ -32,3 +33,10 @@ def yellow_fixed_sprite_palette(root, sprite):
 
 def pokemon_palette_choices(root):
     return retail_palette_choices(root, "CGBBasePalettes")
+
+
+def town_map_palette(root):
+    cgb = dict(sgb_palette_entries(root, "CGBBasePalettes"))
+    if "PAL_TOWNMAP" in cgb:
+        return cgb["PAL_TOWNMAP"]
+    return dict(sgb_palette_entries(root)).get("PAL_TOWNMAP")
