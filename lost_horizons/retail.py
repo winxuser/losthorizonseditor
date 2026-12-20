@@ -43,10 +43,50 @@ def pokemon_palette_entry(root, sprite):
         matches = [match for match in rows if key(match[2].decode()) == candidate]
         if matches:
             break
+    if not matches:
+        entry = indexed_pokemon_palette(root, raw, candidates)
+        if entry:
+            match, species = entry
+            return table, raw, match.span(1), match[1].decode(), species
     if len(matches) != 1:
         return None
     match = matches[0]
     return table, raw, match.span(1), match[1].decode(), match[2].decode()
+
+
+def indexed_pokemon_palette(root, raw, candidates):
+    """Resolve uncommented MonsterPalettes rows by their Pokédex index."""
+    constants = root / "constants/pokedex_constants.asm"
+    if not constants.is_file():
+        return None
+    lines = asm_lines(constants)
+    if not lines or lines[0] != "const_def 1":
+        return None
+    species = []
+    for line in lines[1:]:
+        match = re.fullmatch(r"const\s+DEX_(\w+)", line)
+        if not match:
+            break
+        species.append(match[1])
+
+    table = re.search(
+        rb"(?m)^MonsterPalettes::?[ \t]*\r?\n"
+        rb"(?P<rows>(?:[^\n]*\n)*?)"
+        rb"^[ \t]*assert_table_length[ \t]+NUM_POKEMON[ \t]*\+[ \t]*1\b",
+        raw,
+    )
+    if not table:
+        return None
+    pattern = re.compile(rb"(?m)^[ \t]*db[ \t]+(PAL_[A-Z0-9_]+)[ \t]*(?:;[^\r\n]*)?\r?$")
+    rows = list(pattern.finditer(raw, *table.span("rows")))
+    if len(rows) != len(species) + 1:
+        return None
+    names = [re.sub(r"[^a-z0-9]", "", name.lower()) for name in species]
+    for candidate in candidates:
+        if names.count(candidate) == 1:
+            index = names.index(candidate)
+            return rows[index + 1], species[index]
+    return None
 
 
 def trainer_palette_entry(root):

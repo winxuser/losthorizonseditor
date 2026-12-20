@@ -60,8 +60,8 @@ def detect_profile(root):
     builtin_labels = dict(BUILTIN_PROFILES.values())
     builtin_detectors = (
         ("attributes", matches_attributes),
-        ("gbc", matches_gbc),
         ("yellow", matches_yellow),
+        ("gbc", matches_gbc),
         ("vanilla", matches_vanilla),
     )
     for profile, adapter in reversed(tuple(adapters.items())):
