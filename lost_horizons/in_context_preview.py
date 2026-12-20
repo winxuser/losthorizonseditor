@@ -174,7 +174,7 @@ def open_preview(root, map_catalog, warp_preview, detect_profile, read_sprite,
             if sprite_palette:
                 palette, note = sprite_palette(path, selected, entry, stage.get())
                 status.set(note)
-            elif profile == "gbc":
+            elif profile == "gbc" and gbc_overworld_choices is not None:
                 palette = gbc_overworld_choices(root).get("SPR_PAL_ORANGE", palette)
             draw()
         except (OSError, ValueError, KeyError, IndexError) as exc:

@@ -1,43 +1,80 @@
 """Disassembly profile detection and feature checks."""
 
 import re
+from importlib import import_module
 
 from .source_io import asm_lines
+
+
+# Stable IDs and display names for the built-in game formats.
+BUILTIN_PROFILES = {
+    "vanilla": ("vanilla", "Pokémon Red / Blue"),
+    "pokemon_yellow": ("yellow", "Pokémon Yellow"),
+    "pokered_gbc": ("gbc", "PokéRed-GBC"),
+    "lost_horizons": ("attributes", "Lost Horizons (tile attributes + bank 1)"),
+}
 
 
 # Populated by game discovery. Only installed, loadable profiles are listed.
 PROFILES = {}
 
 
+def installed_adapters():
+    package = f"{__package__}.games"
+    try:
+        games = import_module(package)
+    except ModuleNotFoundError as exc:
+        if exc.name != package:
+            raise
+        return {}
+    return getattr(games, "ADAPTERS", {})
+
+
 def get_game(profile):
-    from .games import ADAPTERS
-    return ADAPTERS[profile]
+    return installed_adapters()[profile]
+
+
+def matches_vanilla(root):
+    """Recognize the shared retail source layout used as the fallback."""
+    return (root / "constants/map_constants.asm").is_file() and (root / "gfx/blocksets").is_dir()
+
+
+def matches_attributes(root):
+    return any((root / "gfx/blocksets").glob("*.attr"))
+
+
+def matches_gbc(root):
+    return (root / "color").is_dir()
+
+
+def matches_yellow(root):
+    makefile = root / "Makefile"
+    return (root / "gfx/pikachu.asm").is_file() or (
+        makefile.is_file()
+        and bool(re.search(r"(?m)\bpokeyellow\.gbc\b", makefile.read_text(errors="replace")))
+    )
 
 
 def detect_profile(root):
-    from .games import ADAPTERS, BUILTIN_PROFILES
-    from .games import _lost_horizons, _pokered_gbc, _pokemon_yellow
-
+    adapters = installed_adapters()
     builtin_labels = dict(BUILTIN_PROFILES.values())
     builtin_detectors = (
-        ("attributes", _lost_horizons),
-        ("gbc", _pokered_gbc),
-        ("yellow", _pokemon_yellow),
+        ("attributes", matches_attributes),
+        ("gbc", matches_gbc),
+        ("yellow", matches_yellow),
+        ("vanilla", matches_vanilla),
     )
-    shared_formats = {"vanilla", *(profile for profile, _ in builtin_detectors)}
-    for profile, adapter in reversed(tuple(ADAPTERS.items())):
-        if profile not in shared_formats and adapter.matches(root):
+    for profile, adapter in reversed(tuple(adapters.items())):
+        if profile not in builtin_labels and adapter.matches(root):
             return profile
 
     for profile, fallback in builtin_detectors:
-        # Recognition remains available when a selectable module is removed.
-        if ADAPTERS.get(profile, fallback).matches(root):
-            if profile not in ADAPTERS:
+        adapter = adapters.get(profile)
+        matches = adapter.matches if adapter is not None else fallback
+        if matches(root):
+            if adapter is None:
                 raise ValueError(f"The {builtin_labels[profile]} game module is not installed.")
             return profile
-    vanilla = ADAPTERS.get("vanilla")
-    if vanilla and vanilla.matches(root):
-        return "vanilla"
     raise ValueError("No installed game module recognises this project.")
 
 

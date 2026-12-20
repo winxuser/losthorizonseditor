@@ -2,7 +2,7 @@
 
 import re
 
-from .games import _vanilla as vanilla
+from . import retail
 from .graphics import sprite_png
 from .profiles import detect_profile, get_game
 from .sprite_assets import SPRITE_CATEGORIES, filter_sprites, sprite_category
@@ -190,9 +190,9 @@ def sprite_paths(root):
 
 def pokemon_palette_entry(root, sprite):
     game = get_game(detect_profile(root))
-    return getattr(game, "pokemon_palette_entry", vanilla.pokemon_palette_entry)(root, sprite)
+    return getattr(game, "pokemon_palette_entry", retail.pokemon_palette_entry)(root, sprite)
 
 
 def pokemon_palette_choices(root):
     game = get_game(detect_profile(root))
-    return getattr(game, "pokemon_palette_choices", vanilla.pokemon_palette_choices)(root)
+    return getattr(game, "pokemon_palette_choices", retail.pokemon_palette_choices)(root)

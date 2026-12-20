@@ -7,13 +7,6 @@ from tkinter import messagebox, ttk
 from PIL import Image, ImageTk
 
 from . import theme
-from .games._lost_horizons import (
-    delete_map_plan,
-    duplicate_map_plan,
-    indoor_locations,
-    outdoor_sprite_sets,
-    region2_outdoor_count,
-)
 from .map_data import (
     ConnectionHeader,
     DIRECTIONS,
@@ -226,8 +219,8 @@ class MapEditor:
         fields = [("New map name", self.loaded + "Copy", None), ("New constant", src["constant"] + "_COPY", None)]
         try:
             if src["outdoor"]:
-                region2_outdoor_count(root)
-                sets = outdoor_sprite_sets(root)
+                self.app.game.region2_outdoor_count(root)
+                sets = self.app.game.outdoor_sprite_sets(root)
                 fields.extend([
                     ("Display name", "NEW MAP", None),
                     ("Town map X", str(src["x"]), None),
@@ -235,7 +228,7 @@ class MapEditor:
                     ("Sprite set", src["sprites"] if src["sprites"] in sets else sets[0], sets)
                 ])
             else:
-                loc = list(indoor_locations(root))
+                loc = list(self.app.game.indoor_locations(root))
                 fields.append(("Town map location", loc[0], loc))
         except Exception as e:
             win.destroy()
@@ -273,7 +266,7 @@ class MapEditor:
                 name, constant = values[:2]
                 if src["outdoor"]:
                     display, x, y, sprites = values[2:]
-                    index, changes = duplicate_map_plan(
+                    index, changes = self.app.game.duplicate_map_plan(
                         root,
                         self.loaded,
                         name,
@@ -286,7 +279,7 @@ class MapEditor:
                         sprites
                     )
                 else:
-                    index, changes = duplicate_map_plan(
+                    index, changes = self.app.game.duplicate_map_plan(
                         root,
                         self.loaded,
                         name,
@@ -315,7 +308,7 @@ class MapEditor:
         root = self.app.root
         name = self.loaded
         try:
-            changes = delete_map_plan(root, name)
+            changes = self.app.game.delete_map_plan(root, name)
         except Exception as e:
             messagebox.showerror("Cannot delete map", str(e), parent=self.win)
             return

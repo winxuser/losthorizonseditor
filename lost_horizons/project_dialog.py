@@ -4,8 +4,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from .games import PROFILES
-from .profiles import detect_profile, get_game
+from .profiles import PROFILES, detect_profile, get_game, installed_adapters
 from .theme import modal_grab, settings_dialog
 
 
@@ -37,6 +36,7 @@ def validate_source_folder(folder, profile):
 
 
 def project_dialog(parent, root):
+    installed_adapters()
     win = tk.Toplevel(parent)
     win.title("Choose game")
     win.transient(parent)

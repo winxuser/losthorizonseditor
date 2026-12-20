@@ -4,15 +4,9 @@ from importlib import import_module
 from pkgutil import iter_modules
 import warnings
 
-from .features import Features
-
-# Stable IDs and display names for the built-in game formats.
-BUILTIN_PROFILES = {
-    "vanilla": ("vanilla", "Pokémon Red / Blue"),
-    "pokemon_yellow": ("yellow", "Pokémon Yellow"),
-    "pokered_gbc": ("gbc", "PokéRed-GBC"),
-    "lost_horizons": ("attributes", "Lost Horizons (tile attributes + bank 1)"),
-}
+from ..features import Features
+from .. import profiles as _profiles
+from ..profiles import BUILTIN_PROFILES
 
 
 def discover_adapters():
@@ -26,7 +20,12 @@ def discover_adapters():
         try:
             adapter = import_module(f".{name}", __name__)
         except Exception as exc:
-            warnings.warn(f"Skipping game module {name}: {exc}", RuntimeWarning)
+            missing_implementation = (
+                name in BUILTIN_PROFILES and isinstance(exc, ModuleNotFoundError)
+                and exc.name == f"{__name__}._{name}"
+            )
+            if not missing_implementation:
+                warnings.warn(f"Skipping game module {name}: {exc}", RuntimeWarning)
             continue
         default_id, default_label = BUILTIN_PROFILES.get(name, (None, None))
         profile_id = getattr(adapter, "PROFILE_ID", default_id)
@@ -48,8 +47,6 @@ def discover_adapters():
 ADAPTERS, PROFILE_LABELS = discover_adapters()
 
 PROFILES = PROFILE_LABELS
-
-from .. import profiles as _profiles
 
 _profiles.PROFILES.clear()
 _profiles.PROFILES.update(PROFILE_LABELS)

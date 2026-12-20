@@ -3,11 +3,12 @@
 import re
 
 from ..map_palettes import DMG, LABELS, palettes
-from ..palette_data import RGBPaletteSource, rgb_sources
+from ..palette_data import RGBPaletteSource, gbc_preview_candidates, rgb_sources
 from ..source_io import asm_lines, write_resize
 from ..sprite_assets import sprite_category, sprite_paths
 from ..tilesets import NAMES
-from .features import Features
+from ..features import Features
+from ..profiles import matches_gbc as matches
 
 FEATURES = Features(edit_overworld_sprites=True, edit_rgb=True, shared_tile_palettes=True,
                     town_map_extra_palette_tile=5)
@@ -368,30 +369,6 @@ def gbc_palette_preview_index(root):
                 else:
                     overworld.setdefault(name, []).append(path)
     return battle, overworld
-
-
-def gbc_preview_candidates(doc, group, indexes):
-    battle, overworld = indexes
-    name = doc.names[group]
-    if doc.path.name == "sgb_palettes.asm":
-        return battle.get(name, [])
-    if doc.path.name == "spritepalettes.asm":
-        offset = doc.spans[doc.groups[group][0]][0][0]
-        sections = list(re.finditer(r"(?m)^(\w+)::?", doc.text[:offset]))
-        section = sections[-1][1] if sections else ""
-        if section not in ("SpritePalettes", "SpritePalettesNite", "SpritePalettesNight", "SpritePalettesPokecenter"):
-            return []
-        slot = name.removeprefix("PAL_OW_")
-        if slot == "RED":
-            slot = "ORANGE"
-        # The Pokecenter healing machine replaces the purple slot; its
-        # unlabeled row is not treated as a normal NPC palette.
-        return overworld.get("SPR_PAL_"+slot, [])
-    return []
-
-
-def matches(root):
-    return (root / "color").is_dir()
 
 
 def map_stages(root, entries, *, context_preview=False):

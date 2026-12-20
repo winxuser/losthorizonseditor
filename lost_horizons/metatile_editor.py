@@ -10,15 +10,7 @@ from PIL import Image, ImageTk
 
 from . import theme
 from .backup_dialog import clean_backups
-from .games import _pokered_gbc as pokered_gbc
 from .graphics import read_sprite, source_tiles, sprite_png
-from .games._lost_horizons import (
-    create_map_plan,
-    indoor_locations,
-    outdoor_sprite_sets,
-    region2_outdoor_count,
-    region2_outdoor_plan,
-)
 from .map_data import (
     blockset_name,
     map_catalog,
@@ -819,7 +811,7 @@ class App:
             messagebox.showwarning("Palette", "This tile has no explicit palette entry.")
             return
         try:
-            path, aliases = pokered_gbc.legacy_palette_path(self.root, self.loaded)
+            path, aliases = self.game.legacy_palette_path(self.root, self.loaded)
             value = simpledialog.askinteger("Shared tile palette", f"Tile {self.tile:02X} | {path.name}\nShared by: {', '.join(aliases)}\n" + " / ".join(f"{i} {label}" for i, label in enumerate(LABELS)), initialvalue=self.legacy_attrs[self.tile], minvalue=0, maxvalue=7, parent=self.w)
             if value is None:
                 return
@@ -829,7 +821,7 @@ class App:
                 parent=self.w
             ):
                 return
-            pokered_gbc.change_legacy_palette(self.root, self.loaded, self.tile, value)
+            self.game.change_legacy_palette(self.root, self.loaded, self.tile, value)
             self.refresh_palette()
         except(OSError, ValueError, KeyError, IndexError) as exc:
             messagebox.showerror("Palette", str(exc), parent=self.w)
@@ -1016,9 +1008,9 @@ class App:
         if not self.doc or not self.save():
             return
         try:
-            index = region2_outdoor_count(self.root)
+            index = self.game.region2_outdoor_count(self.root)
             music = map_music_choices(self.root)
-            sprites = outdoor_sprite_sets(self.root)
+            sprites = self.game.outdoor_sprite_sets(self.root)
             if not music or not sprites:
                 raise ValueError("No music or sprite sets found.")
         except(OSError, ValueError, KeyError) as e:
@@ -1071,7 +1063,7 @@ class App:
         def create():
             try:
                 n, c, d, w, h, t, f, b, m, x, y, s = [v.get().strip() for v in variables]
-                i, changes = region2_outdoor_plan(
+                i, changes = self.game.region2_outdoor_plan(
                     self.root,
                     n,
                     c,
@@ -1118,7 +1110,7 @@ class App:
         if not self.save():
             return
         try:
-            locations = indoor_locations(self.root)
+            locations = self.game.indoor_locations(self.root)
             music = map_music_choices(self.root)
             if not locations or not music:
                 raise ValueError("No supported location or music entries found.")
@@ -1164,7 +1156,7 @@ class App:
         def create():
             try:
                 n, c, w, h, t, f, b, m, l = [v.get().strip() for v in variables]
-                index, changes = create_map_plan(
+                index, changes = self.game.create_map_plan(
                     self.root,
                     n,
                     c,

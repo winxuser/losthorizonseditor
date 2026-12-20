@@ -14,13 +14,13 @@ from ..map_data import (
     resize_limits,
 )
 from ..map_palettes import STAGES, palettes
-from ..palette_data import RGBPaletteSource
+from ..palette_data import RGBPaletteSource, gbc_preview_candidates
 from ..profiles import grouped_map_engine, implicit_connection_flags, require_map_creation
 from ..source_io import asm_lines
 from ..sprite_assets import sprite_category, sprite_paths
 from ..tilesets import TILESET_IDS
-from .features import Features
-from ._pokered_gbc import gbc_preview_candidates
+from ..features import Features
+from ..profiles import matches_attributes as matches
 
 FEATURES = Features(blockset_extensions=(".bst", ".attr"), edit_rgb=True,
                     resize_blocksets=True, create_maps=True, raw_town_map=True,
@@ -439,10 +439,6 @@ def lh_preview_candidates(doc,group,indexes):
     if name=="sgb_palettes.asm":
         return players.get(doc.names[group],[])
     return gbc_preview_candidates(doc,group,({},overworld))
-
-
-def matches(root):
-    return any((root / "gfx/blocksets").glob("*.attr"))
 
 
 def map_stages(root, entries, *, context_preview=False):

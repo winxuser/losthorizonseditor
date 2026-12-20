@@ -10,16 +10,13 @@ from PIL import Image, ImageTk
 from . import in_context_preview
 from . import theme
 from .backup_dialog import clean_backups
-from .games import _lost_horizons as lost_horizons
-from .games import _pokered_gbc as pokered_gbc
-from .games import _pokemon_yellow as pokemon_yellow
-from .games import _vanilla as vanilla
 from .graphics import flip_sprite, read_sprite, sprite_png, walking_frames
 from .map_data import map_catalog
 from .map_palettes import DMG, DMG_GREEN
 from .map_render import warp_preview
 from .palette_data import sgb_palette_entries
 from .palette_editor import PaletteEditor
+from .retail import trainer_palette_entry
 from .profiles import detect_profile, get_game
 from .source_io import write_resize
 from .sprite_data import (
@@ -67,9 +64,9 @@ class SpriteEditor:
         self.assignment_status = tk.StringVar(value="No in-game assignment available.")
         self.profile = detect_profile(root)
         self.game = get_game(self.profile)
-        self.lh_pictures = lost_horizons.lh_picture_index(root) if self.profile == "attributes" else {}
-        self.lh_dex = lost_horizons.lh_dex_pictures(root, self.lh_pictures) if self.profile == "attributes" else {}
-        self.lh_trainers = lost_horizons.lh_trainer_pictures(root, self.lh_pictures) if self.profile == "attributes" else {}
+        self.lh_pictures = self.game.lh_picture_index(root) if self.profile == "attributes" else {}
+        self.lh_dex = self.game.lh_dex_pictures(root, self.lh_pictures) if self.profile == "attributes" else {}
+        self.lh_trainers = self.game.lh_trainer_pictures(root, self.lh_pictures) if self.profile == "attributes" else {}
         self.lh_graphics = tk.StringVar(value="Active GBC / Space World")
         self.ow_assign = {}
         self.ow_edits = {}
@@ -80,12 +77,12 @@ class SpriteEditor:
         self.lh_entries = {}
         self.lh_edits = {}
         self.lh_mode = tk.StringVar()
-        self.lh_presets = lost_horizons.lh_presets(root) if self.profile == "attributes" else {}
+        self.lh_presets = self.game.lh_presets(root) if self.profile == "attributes" else {}
         self.palette_source_error = ""
-        battle_reader = pokered_gbc.gbc_palette_choices if self.profile == "gbc" else pokemon_palette_choices
+        battle_reader = self.game.gbc_palette_choices if self.profile == "gbc" else pokemon_palette_choices
         self.battle_choices = self.read_palette_choices(battle_reader)
         self.overworld_choices = (
-            self.read_palette_choices(pokered_gbc.gbc_overworld_choices) if self.profile == "gbc" else {}
+            self.read_palette_choices(self.game.gbc_overworld_choices) if self.profile == "gbc" else {}
         )
         self.assignment_choices = self.battle_choices
         self.palette = tk.StringVar(value="DMG grayscale")
@@ -140,7 +137,7 @@ class SpriteEditor:
             graphics.pack(fill="x")
             graphics.bind("<<ComboboxSelected>>", lambda _: self.filter())
         if self.profile == "gbc":
-            gen2 = pokered_gbc.gbc_gen2(root)
+            gen2 = self.game.gbc_gen2(root)
             if gen2 is not None:
                 ttk.Label(left, text=f"Active graphics: Gen {2 if gen2 else 1}").pack(anchor="w", pady=(5, 0))
                 ttk.Checkbutton(left, text="Show inactive graphics", variable=self.show_inactive,
@@ -559,13 +556,13 @@ class SpriteEditor:
             elif mode == "Unused / older graphics":
                 paths = [p for p in paths if picture(p) and p not in active]
         if self.profile == "gbc" and not self.show_inactive.get():
-            paths = [p for p in paths if pokered_gbc.active_sprite_graphics(self.root, p)]
+            paths = [p for p in paths if self.game.active_sprite_graphics(self.root, p)]
         self.visible = filter_sprites(self.root, paths, self.category.get(), self.search.get())
         self.sprite_count.set(f"{len(self.visible)} of {len(self.paths)} sprites")
         self.listbox.delete(0, "end")
         for i, p in enumerate(self.visible):
             label = str(p.relative_to(self.root))
-            if self.profile == "gbc" and not pokered_gbc.active_sprite_graphics(self.root, p):
+            if self.profile == "gbc" and not self.game.active_sprite_graphics(self.root, p):
                 label += " [inactive]"
             self.listbox.insert("end", label)
             if p == self.path:
@@ -710,7 +707,7 @@ class SpriteEditor:
             self.ow_edits, self.ow_colors = {}, {}
             self.ow_context_box.configure(state="disabled")
             if sprite_category(self.root, self.path) == "Overworld":
-                self.ow_assign, self.ow_symbols, self.ow_entries = lost_horizons.lh_overworld_data(self.root, self.path)
+                self.ow_assign, self.ow_symbols, self.ow_entries = self.game.lh_overworld_data(self.root, self.path)
                 if self.ow_assign and len(self.ow_entries) == 24:
                     self.lh_entries, self.lh_edits = {}, {}
                     self.ow_edits = {name: entry[3] for name, entry in self.ow_assign.items()}
@@ -723,7 +720,7 @@ class SpriteEditor:
                     self.lh_refresh()
                     return
                 self.ow_assign = {}
-            self.lh_entries = (lost_horizons.lh_palette_entries(self.root, self.path, self.lh_dex, self.lh_trainers)
+            self.lh_entries = (self.game.lh_palette_entries(self.root, self.path, self.lh_dex, self.lh_trainers)
                                if self.path in self.lh_pictures.values() else {})
             self.lh_edits = {mode: entry[3] for mode, entry in self.lh_entries.items()}
             self.lh_mode_box.configure(values=list(self.lh_entries), state="readonly" if self.lh_entries else "disabled")
@@ -743,17 +740,18 @@ class SpriteEditor:
         if self.profile == "gbc":
             self.assignment_choices = self.overworld_choices if category == "Overworld" else self.battle_choices
             if category == "Overworld":
-                self.assignment = pokered_gbc.gbc_overworld_entry(self.root, self.path)
+                self.assignment = self.game.gbc_overworld_entry(self.root, self.path)
         elif category == "Trainers":
-            self.assignment = vanilla.trainer_palette_entry(self.root)
-        if self.profile == "gbc" and not pokered_gbc.active_sprite_graphics(self.root, self.path):
+            read_trainer_palette = getattr(self.game, "trainer_palette_entry", trainer_palette_entry)
+            self.assignment = read_trainer_palette(self.root)
+        if self.profile == "gbc" and not self.game.active_sprite_graphics(self.root, self.path):
             self.assignment = None
         self.assignment_box.configure(values=list(self.assignment_choices))
         self.assigned.set("")
         self.palette.set("DMG grayscale")
         self.assignment_box.configure(state="disabled")
         self.assignment_status.set(self.palette_source_error or "No supported in-game palette entry for this sprite.")
-        if self.profile == "gbc" and not pokered_gbc.active_sprite_graphics(self.root, self.path):
+        if self.profile == "gbc" and not self.game.active_sprite_graphics(self.root, self.path):
             self.assignment_status.set("Inactive graphics: pixel edits only. Select active artwork to change its in-game palette.")
         if self.assignment:
             _, _, _, original, species = self.assignment
@@ -765,7 +763,7 @@ class SpriteEditor:
                     self.assignment_status.set(f"{original}: shared by battle trainers, not individual sprites.")
                 else:
                     self.assignment_status.set(f"{species}: saved assignment {original}." + (" (example colour; varies by NPC)" if original == "SPR_PAL_RANDOM" else ""))
-        elif self.profile == "yellow" and (fixed := pokemon_yellow.yellow_fixed_sprite_palette(self.root, self.path)):
+        elif self.profile == "yellow" and (fixed := self.game.yellow_fixed_sprite_palette(self.root, self.path)):
             name, status = fixed
             if name in self.palettes:
                 self.assigned.set(name)
@@ -923,9 +921,9 @@ class SpriteEditor:
                     if any(rgb != self.ow_entries[key][3] for key,rgb in self.ow_colors.items()):
                         if not messagebox.askyesno("Shared overworld palettes", "RGB edits affect all sprites using these palette slots. Save shared colours?", parent=self.w):
                             return False
-                    palette_changes = lost_horizons.lh_overworld_changes(self.ow_assign,self.ow_edits,self.ow_entries,self.ow_colors)
+                    palette_changes = self.game.lh_overworld_changes(self.ow_assign,self.ow_edits,self.ow_entries,self.ow_colors)
                 else:
-                    palette_changes = lost_horizons.lh_palette_changes(self.lh_entries, self.lh_edits)
+                    palette_changes = self.game.lh_palette_changes(self.lh_entries, self.lh_edits)
                 for path, change in palette_changes.items():
                     if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()):
                         raise ValueError("Palette table path changed; reopen the project.")
@@ -1004,12 +1002,12 @@ class SpriteEditor:
         self.w.wait_window(window)
         self.palette_source_error = ""
         if self.profile == "gbc":
-            self.battle_choices = self.read_palette_choices(pokered_gbc.gbc_palette_choices)
-            self.overworld_choices = self.read_palette_choices(pokered_gbc.gbc_overworld_choices)
+            self.battle_choices = self.read_palette_choices(self.game.gbc_palette_choices)
+            self.overworld_choices = self.read_palette_choices(self.game.gbc_overworld_choices)
             self.palettes.update(self.battle_choices)
             self.palettes.update(self.overworld_choices)
         elif self.profile == "attributes":
-            self.lh_presets = lost_horizons.lh_presets(self.root)
+            self.lh_presets = self.game.lh_presets(self.root)
         elif self.game.FEATURES.edit_rgb and hasattr(self.game, "pokemon_palette_choices"):
             self.battle_choices = self.read_palette_choices(self.game.pokemon_palette_choices)
             self.assignment_choices = self.battle_choices
@@ -1052,7 +1050,7 @@ class SpriteEditor:
         in_context_preview.open_preview(
             root, getattr(game, "context_catalog", map_catalog),
             getattr(game, "context_map", context_map), detect_profile, read_sprite,
-            walking_frames, pokered_gbc.gbc_overworld_choices, parent=self.w,
+            walking_frames, getattr(game, "gbc_overworld_choices", None), parent=self.w,
             stages=stages, sample=sample, sprite_palette=sprite_palette
         )
 

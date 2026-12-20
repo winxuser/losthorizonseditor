@@ -138,3 +138,23 @@ def sgb_palette_entries(root, table="SuperPalettes"):
 
 def sgb_palettes(root):
     return [colors for _, colors in sgb_palette_entries(root)]
+
+
+def gbc_preview_candidates(doc, group, indexes):
+    battle, overworld = indexes
+    name = doc.names[group]
+    if doc.path.name == "sgb_palettes.asm":
+        return battle.get(name, [])
+    if doc.path.name == "spritepalettes.asm":
+        offset = doc.spans[doc.groups[group][0]][0][0]
+        sections = list(re.finditer(r"(?m)^(\w+)::?", doc.text[:offset]))
+        section = sections[-1][1] if sections else ""
+        if section not in ("SpritePalettes", "SpritePalettesNite", "SpritePalettesNight", "SpritePalettesPokecenter"):
+            return []
+        slot = name.removeprefix("PAL_OW_")
+        if slot == "RED":
+            slot = "ORANGE"
+        # The Pokecenter healing machine replaces the purple slot; its
+        # unlabeled row is not treated as a normal NPC palette.
+        return overworld.get("SPR_PAL_"+slot, [])
+    return []

@@ -1,9 +1,8 @@
 """Pokémon Yellow disassembly rules."""
 
-import re
-
-from .features import Features
-from ._vanilla import (
+from ..features import Features
+from ..profiles import matches_yellow as matches
+from ..retail import (
     map_colors,
     map_stages,
     pokemon_palette_entry,
@@ -11,7 +10,7 @@ from ._vanilla import (
     sprite_preview_colors,
     trainer_palette_entry,
 )
-from ._vanilla import pokemon_palette_choices as retail_palette_choices
+from ..retail import pokemon_palette_choices as retail_palette_choices
 
 FEATURES = Features(extra_sprite_folders=("gfx/pikachu", "gfx/surfing_pikachu", "gfx/player"))
 
@@ -29,14 +28,6 @@ def yellow_fixed_sprite_palette(root, sprite):
         if sprite.stem in ("red", "redb", "shrink1", "shrink2"):
             return "PAL_MEWMON", "Player portrait (generic / trainer card palette)"
     return None
-
-
-def matches(root):
-    makefile = root / "Makefile"
-    return (root / "gfx/pikachu.asm").is_file() or (
-        makefile.is_file()
-        and bool(re.search(r"(?m)\bpokeyellow\.gbc\b", makefile.read_text(errors="replace")))
-    )
 
 
 def pokemon_palette_choices(root):
