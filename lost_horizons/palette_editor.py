@@ -39,7 +39,7 @@ class PaletteEditor:
         w.title("Lost Horizons | Palette Editor v0.0.29")
         w.geometry("900x650")
         w.minsize(650, 460)
-        top = ttk.Frame(w, padding=8)
+        top = theme.WrappingToolbar(w)
         top.pack(fill="x")
         for label, action in (("Editors", self.close), ("Save all", self.save),
                               ("Undo", lambda: self.history(False)), ("Redo", lambda: self.history(True)),
@@ -47,7 +47,7 @@ class PaletteEditor:
                               ("Reset palette", self.reset), ("Preview PNG", self.open_preview)):
             enabled = self.editable or label in ("Editors", "Copy palette", "Preview PNG")
             ttk.Button(top, text=label, command=action,
-                       state="normal" if enabled else "disabled").pack(side="left", padx=2)
+                       state="normal" if enabled else "disabled")
         self.status = tk.StringVar()
         self.source = ttk.Combobox(w, state="readonly",
                                    values=self.source_labels())

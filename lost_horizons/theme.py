@@ -185,3 +185,35 @@ def modal_grab(win):
         # The window may have been closed while waiting for visibility.
         if win.winfo_exists():
             raise
+
+
+class WrappingToolbar(ttk.Frame):
+    """Keep toolbar controls visible when the window is narrower than one row."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._row_height = 0
+        self.bind("<Configure>", self.reflow, add="+")
+        self.bind("<<ThemeChanged>>", self.reflow, add="+")
+        self.after_idle(self.reflow)
+
+    def reflow(self, event=None):
+        available = self.winfo_width()
+        if available <= 1:
+            return
+        gap = 6
+        x = y = gap
+        height = 0
+        for widget in self.winfo_children():
+            width, required_height = widget.winfo_reqwidth(), widget.winfo_reqheight()
+            if x > gap and x + width + gap > available:
+                x = gap
+                y += height + gap
+                height = 0
+            widget.place(x=x, y=y, width=max(1, min(width, available - 2 * gap)))
+            x += width + gap
+            height = max(height, required_height)
+        required = y + height + gap
+        if required != self._row_height:
+            self._row_height = required
+            self.configure(height=required)

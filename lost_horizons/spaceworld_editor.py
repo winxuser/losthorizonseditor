@@ -32,23 +32,21 @@ class SpaceWorldEditor:
         window.minsize(700, 450)
         theme.settings_menu(window)
 
-        toolbar = ttk.Frame(window, padding=8)
+        toolbar = theme.WrappingToolbar(window)
         toolbar.pack(fill="x")
         for label, command in (("Editors", self.close), ("Save", self.save),
                                ("Undo", lambda: self.history(False)), ("Redo", lambda: self.history(True))):
-            ttk.Button(toolbar, text=label, command=command).pack(side="left", padx=3)
+            ttk.Button(toolbar, text=label, command=command)
         if self.catalog:
             picker = ttk.Combobox(toolbar, textvariable=self.selection,
                                   values=sorted(self.catalog), state="readonly", width=25)
-            picker.pack(side="left", padx=10)
             self.map_picker = picker
             picker.bind("<<ComboboxSelected>>", lambda _: self.switch())
         if kind == "tileset":
-            ttk.Label(toolbar, text="Metatile").pack(side="left")
+            ttk.Label(toolbar, text="Metatile")
             self.block_picker = ttk.Combobox(toolbar, textvariable=self.block, width=5, state="readonly")
-            self.block_picker.pack(side="left", padx=4)
             self.block_picker.bind("<<ComboboxSelected>>", lambda _: self.draw_grid())
-        options = ttk.Frame(window, padding=(8, 0, 8, 6))
+        options = theme.WrappingToolbar(window)
         options.pack(fill="x")
         actions = {
             "map": (("Events…", dialogs.events), ("Connections…", dialogs.connections),
@@ -56,24 +54,27 @@ class SpaceWorldEditor:
                     ("New map…", dialogs.new_map),
                     ("Copy layout…", lambda editor: dialogs.new_map(editor, duplicate=True)),
                     ("Delete map…", dialogs.delete_map), ("Properties…", dialogs.map_properties),
-                    ("Validate", dialogs.validate_map)),
-            "tileset": (("Collision…", dialogs.collision), ("Unused Assets…", dialogs.unused_assets)),
+                    ("Validate", dialogs.validate_map), ("Open tileset…", SpaceWorldEditor.open_tileset)),
+            "tileset": (("Collision…", dialogs.collision), ("Unused Assets…", dialogs.unused_assets),
+                        ("Edit graphics PNG…", SpaceWorldEditor.open_graphics)),
             "town": (("Landmark positions…", dialogs.locations), ("Location names…", dialogs.landmark_names),
-                     ("Fly and debug spawns…", lambda editor: dialogs.locations(editor, spawn=True))),
+                     ("Fly and debug spawns…", lambda editor: dialogs.locations(editor, spawn=True)),
+                     ("Edit graphics PNG…", SpaceWorldEditor.open_graphics)),
         }[kind]
         for label, action in actions:
-            ttk.Button(options, text=label, command=lambda fn=action: self.open_dialog(fn)).pack(side="left", padx=3)
+            ttk.Button(options, text=label, command=lambda fn=action: self.open_dialog(fn))
         self.landmark_overlay = tk.BooleanVar(window, value=kind == "town")
         if kind == "town":
             ttk.Checkbutton(options, text="Show landmarks", variable=self.landmark_overlay,
-                            command=self.draw_landmarks).pack(side="left", padx=8)
+                            command=self.draw_landmarks)
         if kind == "map" and not self.maps:
             raise ValueError("No supported Space World map layouts were found.")
 
         panes = ttk.Panedwindow(window, orient="horizontal")
         panes.pack(fill="both", expand=True, padx=8)
-        self.palette = self.make_canvas(panes, 315)
-        self.canvas = self.make_canvas(panes, 650)
+        palette_title = "Metatiles" if kind == "map" else "Tiles"
+        self.palette = self.make_canvas(panes, 315, palette_title)
+        self.canvas = self.make_canvas(panes, 650, mode.replace(" Editor", ""))
         self.palette.bind("<Button-1>", self.pick_brush)
         self.canvas.bind("<Button-1>", self.paint)
         self.canvas.bind("<B1-Motion>", self.paint)
@@ -86,9 +87,10 @@ class SpaceWorldEditor:
         self.selection.set("SilentHill" if "SilentHill" in self.catalog else next(iter(self.catalog), "Town map"))
         self.load()
 
-    def make_canvas(self, panes, width):
+    def make_canvas(self, panes, width, label):
         panel = ttk.Frame(panes)
         panes.add(panel, weight=1 if width == 315 else 3)
+        ttk.Label(panel, text=label, padding=(4, 2)).pack(anchor="w")
         canvas = tk.Canvas(panel, width=width, bg=theme.BG, highlightthickness=0)
         vertical = ttk.Scrollbar(panel, orient="vertical", command=canvas.yview)
         horizontal = ttk.Scrollbar(panel, orient="horizontal", command=canvas.xview)
@@ -183,6 +185,49 @@ class SpaceWorldEditor:
                 self.canvas.create_oval(x-3, y-3, x+3, y+3, fill=theme.ACCENT, outline="black", tags="landmark")
         except (OSError, ValueError) as exc:
             self.status.set(str(exc))
+
+    def edit_in_child(self, create):
+        if not self.save():
+            return
+        brush, block = self.brush, self.block.get()
+        window = tk.Toplevel(self.w)
+        window.transient(self.w)
+        try:
+            create(window)
+            self.w.wait_window(window)
+        finally:
+            if window.winfo_exists():
+                window.destroy()
+        self.load()
+        self.set_brush(brush)
+        if self.kind == "tileset" and block in self.block_picker.cget("values"):
+            self.block.set(block)
+            self.draw_grid()
+
+    def open_tileset(self):
+        name = self.maps[self.loaded].tileset.name
+
+        def create(window):
+            editor = SpaceWorldEditor(window, self.root, "tileset")
+            editor.selection.set(name)
+            editor.load()
+            metatiles = editor.block_picker.cget("values")
+            if self.brush < len(metatiles):
+                editor.block.set(f"{self.brush:02X}")
+                editor.draw_grid()
+
+        self.edit_in_child(create)
+
+    def open_graphics(self):
+        from .sprite_editor import SpriteEditor
+
+        if self.kind == "town":
+            path = self.path.with_name("town_map.png")
+        else:
+            path = self.tilesets[self.loaded].graphics
+            if ".common" in path.stem and self.brush < 32:
+                path = path.with_name("common.png")
+        self.edit_in_child(lambda window: SpriteEditor(window, self.root).focus_source(path))
 
     def open_dialog(self, action):
         if (self.kind == "map" or action is dialogs.unused_assets) and not self.save():

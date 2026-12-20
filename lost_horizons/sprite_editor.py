@@ -100,7 +100,7 @@ class SpriteEditor:
         w.title("Lost Horizons | Sprite Editor v0.0.29")
         w.geometry("1100x760")
         w.minsize(700, 480)
-        bar = ttk.Frame(w, padding=8)
+        bar = theme.WrappingToolbar(w)
         bar.pack(fill="x")
         for label, action in (
             ("Editors", self.close), ("Save all", self.save),
@@ -110,8 +110,8 @@ class SpriteEditor:
         ):
             enabled = label != "Sprite Sets" or self.profile != "attributes"
             ttk.Button(bar, text=label, command=action,
-                       state="normal" if enabled else "disabled").pack(side="left", padx=3)
-        tools = ttk.Frame(w, padding=(8, 0))
+                       state="normal" if enabled else "disabled")
+        tools = theme.WrappingToolbar(w)
         tools.pack(fill="x")
         for label, action in (
             ("Flip H", lambda: self.flip(True)), ("Flip V", lambda: self.flip(False)),
@@ -119,7 +119,9 @@ class SpriteEditor:
             ("Clear", self.clear_sprite), ("Walking preview", self.walk_preview),
             ("Front / Back", self.pair_preview), ("New Sprite", self.create_sprite), ("Delete Sprite", self.delete_sprite),
         ):
-            ttk.Button(tools, text=label, command=action, state="disabled" if not self.game.FEATURES.edit_overworld_sprites and self.profile != "spaceworld97" and label in ("New Sprite", "Delete Sprite") else "normal").pack(side="left", padx=3)
+            can_register = self.game.FEATURES.edit_overworld_sprites or self.profile == "spaceworld97"
+            enabled = can_register or label not in ("New Sprite", "Delete Sprite")
+            ttk.Button(tools, text=label, command=action, state="normal" if enabled else "disabled")
         body = ttk.Panedwindow(w, orient="horizontal")
         body.pack(fill="both", expand=True, padx=8, pady=8)
         left = ttk.Frame(body, padding=8)
@@ -567,6 +569,18 @@ class SpriteEditor:
             self.listbox.insert("end", label)
             if p == self.path:
                 self.listbox.selection_set(i)
+
+    def focus_source(self, path):
+        if path not in self.paths:
+            raise ValueError(f"No editable source PNG found at {path.relative_to(self.root)}.")
+        self.search.set("")
+        self.category.set("All sprites")
+        self.filter()
+        index = self.visible.index(path)
+        self.listbox.selection_clear(0, "end")
+        self.listbox.selection_set(index)
+        self.listbox.see(index)
+        self.select()
 
     def select(self, event=None):
         selection = self.listbox.curselection()
