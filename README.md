@@ -5,7 +5,7 @@
 ![Version](https://img.shields.io/badge/version-0.0.29-blue)
 ![Status](https://img.shields.io/badge/status-in%20development-orange)
 ![Python](https://img.shields.io/badge/Python-3-blue)
-![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)
 
 ## About
 
@@ -116,7 +116,29 @@ Original Red, Blue and Yellow projects can browse palette colours and preview sp
 
 ## Getting Started
 
-### Requirements
+### Windows and Linux desktop builds
+
+Download the appropriate x86-64 artifact from a successful run of [Package desktop builds](https://github.com/winxuser/losthorizonseditor/actions/workflows/package.yml). Sign in to GitHub to download workflow artifacts.
+
+| Platform | Launch |
+|---|---|
+| Windows | Extract the ZIP and double-click `LostHorizonsStudio.exe`. |
+| Linux | Extract the artifact ZIP, then run `tar -xzf LostHorizonsStudio-linux-x86_64.tar.gz` and `./LostHorizonsStudio/LostHorizonsStudio`. |
+
+Keep the `_internal` folder alongside the executable. Both builds include Python, Tk and Pillow. You still need a supported disassembly, plus RGBDS and the appropriate build tools if you compile your modified game.
+
+Game profiles in a desktop build live in `_internal/lost_horizons/games/`. Remove a profile's Python file and restart to hide it from the game picker.
+
+To build a copy locally, install Python 3.12 with Tkinter on the target platform, then run these commands from the repository root. On Windows, `py -3.12` can be used in place of `python`.
+
+```sh
+python -m pip install -r requirements-build.txt
+python -m PyInstaller --noconfirm LostHorizonsStudio.spec
+```
+
+The output is in `dist/LostHorizonsStudio/`. GitHub Actions can build both platforms from the same source checkout, including when triggered from Linux.
+
+### Running from source
 
 - Python 3
 - Tkinter
@@ -124,8 +146,6 @@ Original Red, Blue and Yellow projects can browse palette colours and preview sp
 - A supported Pokémon disassembly
 
 RGBDS and the appropriate build tools are also required if you intend to compile your modified game.
-
-### Installation
 
 Clone the repository:
 
