@@ -6,6 +6,8 @@ from tkinter import messagebox, ttk
 from PIL import Image, ImageTk
 
 from . import theme
+from . import spaceworld_source as tables
+from . import spaceworld_tables as dialogs
 from .games import _spaceworld97 as source
 from .graphics import source_tiles
 from .source_io import source_path, write_resize
@@ -39,12 +41,32 @@ class SpaceWorldEditor:
             picker = ttk.Combobox(toolbar, textvariable=self.selection,
                                   values=sorted(self.catalog), state="readonly", width=25)
             picker.pack(side="left", padx=10)
+            self.map_picker = picker
             picker.bind("<<ComboboxSelected>>", lambda _: self.switch())
         if kind == "tileset":
             ttk.Label(toolbar, text="Metatile").pack(side="left")
             self.block_picker = ttk.Combobox(toolbar, textvariable=self.block, width=5, state="readonly")
             self.block_picker.pack(side="left", padx=4)
             self.block_picker.bind("<<ComboboxSelected>>", lambda _: self.draw_grid())
+        options = ttk.Frame(window, padding=(8, 0, 8, 6))
+        options.pack(fill="x")
+        actions = {
+            "map": (("Events…", dialogs.events), ("Connections…", dialogs.connections),
+                    ("Resize…", dialogs.resize), ("Separate layout…", dialogs.independent_layout),
+                    ("New map…", dialogs.new_map),
+                    ("Copy layout…", lambda editor: dialogs.new_map(editor, duplicate=True)),
+                    ("Delete map…", dialogs.delete_map), ("Properties…", dialogs.map_properties),
+                    ("Validate", dialogs.validate_map)),
+            "tileset": (("Collision…", dialogs.collision), ("Unused Assets…", dialogs.unused_assets)),
+            "town": (("Landmark positions…", dialogs.locations), ("Location names…", dialogs.landmark_names),
+                     ("Fly and debug spawns…", lambda editor: dialogs.locations(editor, spawn=True))),
+        }[kind]
+        for label, action in actions:
+            ttk.Button(options, text=label, command=lambda fn=action: self.open_dialog(fn)).pack(side="left", padx=3)
+        self.landmark_overlay = tk.BooleanVar(window, value=kind == "town")
+        if kind == "town":
+            ttk.Checkbutton(options, text="Show landmarks", variable=self.landmark_overlay,
+                            command=self.draw_landmarks).pack(side="left", padx=8)
         if kind == "map" and not self.maps:
             raise ValueError("No supported Space World map layouts were found.")
 
@@ -146,6 +168,29 @@ class SpaceWorldEditor:
                       for i in range(self.width * self.height)]
         self.canvas.configure(scrollregion=(0, 0, self.width * self.cell_size, self.height * self.cell_size))
         self.refresh_grid()
+        if self.kind == "town":
+            self.draw_landmarks()
+
+    def draw_landmarks(self):
+        self.canvas.delete("landmark")
+        if not self.landmark_overlay.get():
+            return
+        path = self.root / "data/maps/landmarks.asm"
+        try:
+            entries = tables.landmark_rows(path.read_bytes())
+            for row in entries:
+                x, y = (tables.literal(value) * self.cell_size / 8 for value in row.values)
+                self.canvas.create_oval(x-3, y-3, x+3, y+3, fill=theme.ACCENT, outline="black", tags="landmark")
+        except (OSError, ValueError) as exc:
+            self.status.set(str(exc))
+
+    def open_dialog(self, action):
+        if (self.kind == "map" or action is dialogs.unused_assets) and not self.save():
+            return
+        try:
+            action(self)
+        except (OSError, ValueError, KeyError, StopIteration) as exc:
+            messagebox.showerror("Open source editor", str(exc), parent=self.w)
 
     def refresh_grid(self):
         start = self.offset()

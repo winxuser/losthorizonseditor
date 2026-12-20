@@ -58,6 +58,7 @@ class Map:
     height: int
     tileset: Tileset
     exterior: bool
+    constant: str
 
     def read(self):
         raw = self.layout.read_bytes()
@@ -99,7 +100,8 @@ def map_catalog(root):
                 continue
             width, height = dimensions[constants[name]]
             maps[name] = Map(layout, width, height, tilesets[tileset],
-                             environment in ("TOWN", "ROUTE") or tileset == "TILESET_FOREST")
+                             environment in ("TOWN", "ROUTE") or tileset == "TILESET_FOREST",
+                             constants[name])
     return maps
 
 
@@ -163,10 +165,15 @@ def pokemon_palette_choices(root):
 
 def palette_preview_index(root):
     result = {}
+    palette_names = pokemon_palette_choices(root)
     for path in sprite_paths(root):
         entry = pokemon_palette_entry(root, path)
         if entry:
-            result.setdefault(entry[3], []).append(path)
+            normal = entry[3]
+            result.setdefault(normal, []).append(path)
+            shiny = "PAL_SHINY_" + normal.removeprefix("PAL_")
+            if shiny in palette_names:
+                result.setdefault(shiny, []).append(path)
     return result
 
 

@@ -31,7 +31,11 @@ Please note, this toolkit has been built with AI.
 
 Support may vary depending on the features and engine modifications present in each disassembly.
 
-Space World ’97 supports painting existing maps, editing metatiles, editing source PNGs and Pokémon palette assignments, editing SGB colours, and painting the town map. Tileset and town-map PNGs are available under **Other graphics** in the Sprite Editor. Prototype map dimensions, events, collision tables, and landmark positions are outside the current edit tools.
+Space World ’97 supports map painting, resizing, reciprocal connections, warp/sign/object events, and adding maps or copying layouts. Shared layouts can be separated before resizing. Removing the last unreferenced map in a group preserves the other map IDs.
+
+The prototype tools also cover metatile collision quadrants, unused-asset cleanup, new overworld sprites and ten-slot outdoor sprite sets, SGB palette colours and Pokémon palette assignments, and town-map graphics, landmarks, names, and spawn points. Tileset and town-map PNGs are available under **Other graphics** in the Sprite Editor.
+
+When a prototype source edit needs extra ROM space, the editor shortens the affected bank’s raw overdump tail while preserving the asset files. Build modified projects with the desired target, such as `make gold_debug`. The original checksum comparison is for unmodified source.
 
 ## Features
 
@@ -45,7 +49,7 @@ Space World ’97 supports painting existing maps, editing metatiles, editing so
 - Map duplication and deletion where supported.
 - Collision and walkability previews.
 - Map validation and block usage inspection.
-- Map creation for the Lost Horizons engine.
+- Map creation for Lost Horizons and Space World ’97.
 - Day and night palette previews for compatible projects.
 
 ### Tileset Editor

@@ -108,7 +108,7 @@ class SpriteEditor:
             ("Import PNG", self.import_png), ("Export PNG", self.export_png), ("In-Context Preview", self.in_context_preview),
             ("Clean backups…", lambda: clean_backups(self.root, self.w, self.status)), ("Sprite Sets", self.sprite_sets)
         ):
-            enabled = label != "Sprite Sets" or self.profile not in ("attributes", "spaceworld97")
+            enabled = label != "Sprite Sets" or self.profile != "attributes"
             ttk.Button(bar, text=label, command=action,
                        state="normal" if enabled else "disabled").pack(side="left", padx=3)
         tools = ttk.Frame(w, padding=(8, 0))
@@ -119,7 +119,7 @@ class SpriteEditor:
             ("Clear", self.clear_sprite), ("Walking preview", self.walk_preview),
             ("Front / Back", self.pair_preview), ("New Sprite", self.create_sprite), ("Delete Sprite", self.delete_sprite),
         ):
-            ttk.Button(tools, text=label, command=action, state="disabled" if not self.game.FEATURES.edit_overworld_sprites and label in ("New Sprite", "Delete Sprite") else "normal").pack(side="left", padx=3)
+            ttk.Button(tools, text=label, command=action, state="disabled" if not self.game.FEATURES.edit_overworld_sprites and self.profile != "spaceworld97" and label in ("New Sprite", "Delete Sprite") else "normal").pack(side="left", padx=3)
         body = ttk.Panedwindow(w, orient="horizontal")
         body.pack(fill="both", expand=True, padx=8, pady=8)
         left = ttk.Frame(body, padding=8)
@@ -231,6 +231,13 @@ class SpriteEditor:
             self.status.set("No recognised sprite PNGs found in this project.")
 
     def sprite_sets(self):
+        if self.profile == "spaceworld97":
+            from .spaceworld_tables import sprite_sets
+            try:
+                sprite_sets(self.w, self.root)
+            except (OSError, ValueError, KeyError) as exc:
+                messagebox.showerror("Sprite Sets", str(exc), parent=self.w)
+            return
         try:
             model = OutdoorSpriteSets(self.root)
         except (OSError, ValueError) as exc:
@@ -316,7 +323,11 @@ class SpriteEditor:
         if self.path is None:
             return
         try:
-            symbol, changes = delete_overworld_sprite(self.root, self.path)
+            if self.profile == "spaceworld97":
+                from .spaceworld_source import delete_sprite
+                symbol, changes = delete_sprite(self.root, self.path)
+            else:
+                symbol, changes = delete_overworld_sprite(self.root, self.path)
             if not messagebox.askyesno("Delete sprite",
                     f"Delete {symbol} and its graphics?\nBackups will be created. Unsaved edits to this sprite will be discarded.",
                     parent=self.w):
@@ -375,8 +386,14 @@ class SpriteEditor:
                 if palette is None:
                     return
                 palette = palette.strip().upper()
-            png, symbol, changes = new_overworld_sprite(self.root, name, walking, pixels, palette)
+            if self.profile == "spaceworld97":
+                from .spaceworld_source import new_sprite
+                png, symbol, changes = new_sprite(self.root, name, walking, pixels)
+            else:
+                png, symbol, changes = new_overworld_sprite(self.root, name, walking, pixels, palette)
             warning = "This registers the sprite in the disassembly. Rebuild and test the ROM before using it."
+            if self.profile == "spaceworld97" and not walking:
+                warning += "\nThe 16 × 16 image will be repeated across the prototype’s six walking poses."
             if walking and self.root / "engine/overworld/map_sprites.asm" in changes:
                 warning += "\nThe sprite loader will be updated to use tile counts; existing IDs are preserved."
             if not messagebox.askyesno("Register " + symbol, warning, parent=self.w):
