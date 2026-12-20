@@ -11,7 +11,6 @@ BUILTIN_PROFILES = {
     "vanilla": ("vanilla", "Pokémon Red / Blue"),
     "pokemon_yellow": ("yellow", "Pokémon Yellow"),
     "pokered_gbc": ("gbc", "PokéRed-GBC"),
-    "spaceworld97": ("spaceworld97", "Pokémon Gold / Silver — Space World ’97"),
     "lost_horizons": ("attributes", "Lost Horizons (tile attributes + bank 1)"),
 }
 
