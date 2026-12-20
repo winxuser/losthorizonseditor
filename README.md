@@ -31,9 +31,9 @@ Please note, this toolkit has been built with AI.
 
 Support may vary depending on the features and engine modifications present in each disassembly.
 
-Space World ’97 supports map painting, resizing, reciprocal connections, warp/sign/object events, and adding maps or copying layouts. Shared layouts can be separated before resizing. Removing the last unreferenced map in a group preserves the other map IDs.
+Space World ’97 supports continuous map painting, flood fill, rectangular copy and paste, zoom, grid and wall overlays, and editing events from map markers. It also supports resizing, reciprocal connections, and adding maps or copying layouts. Shared layouts can be separated before resizing. Removing the last unreferenced map in a group preserves the other map IDs.
 
-The prototype tools also cover metatile collision quadrants, unused-asset cleanup, new overworld sprites and ten-slot outdoor sprite sets, SGB palette colours and Pokémon palette assignments, and town-map graphics, landmarks, names, and spawn points. Use **Open tileset…** from a map to edit its current metatile. **Edit graphics PNG…** opens the tileset or town-map image directly in the Sprite Editor.
+The prototype tools also cover metatile collision quadrants, unused-asset cleanup, new overworld sprites and ten-slot outdoor sprite sets, SGB palette colours and Pokémon palette assignments, and town-map graphics, landmarks, names, and spawn points. Find maps by name or constant. Right-click a map cell to sample its metatile, or enter a hexadecimal metatile ID. Use **Open tileset…** from a map to edit its current metatile. **Edit graphics PNG…** opens the tileset or town-map image directly in the Sprite Editor.
 
 When a prototype source edit needs extra ROM space, the editor shortens the affected bank’s raw overdump tail while preserving the asset files. Build modified projects with the desired target, such as `make gold_debug`. The original checksum comparison is for unmodified source.
 

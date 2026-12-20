@@ -119,7 +119,7 @@ class SpriteEditor:
             ("Clear", self.clear_sprite), ("Walking preview", self.walk_preview),
             ("Front / Back", self.pair_preview), ("New Sprite", self.create_sprite), ("Delete Sprite", self.delete_sprite),
         ):
-            can_register = self.game.FEATURES.edit_overworld_sprites or self.profile == "spaceworld97"
+            can_register = self.game.FEATURES.edit_overworld_sprites
             enabled = can_register or label not in ("New Sprite", "Delete Sprite")
             ttk.Button(tools, text=label, command=action, state="normal" if enabled else "disabled")
         body = ttk.Panedwindow(w, orient="horizontal")
@@ -233,10 +233,10 @@ class SpriteEditor:
             self.status.set("No recognised sprite PNGs found in this project.")
 
     def sprite_sets(self):
-        if self.profile == "spaceworld97":
-            from .spaceworld_tables import sprite_sets
+        custom_sets = getattr(self.game, "show_sprite_sets", None)
+        if custom_sets:
             try:
-                sprite_sets(self.w, self.root)
+                custom_sets(self.w, self.root)
             except (OSError, ValueError, KeyError) as exc:
                 messagebox.showerror("Sprite Sets", str(exc), parent=self.w)
             return
@@ -325,9 +325,9 @@ class SpriteEditor:
         if self.path is None:
             return
         try:
-            if self.profile == "spaceworld97":
-                from .spaceworld_source import delete_sprite
-                symbol, changes = delete_sprite(self.root, self.path)
+            remove = getattr(self.game, "delete_sprite", None)
+            if remove:
+                symbol, changes = remove(self.root, self.path)
             else:
                 symbol, changes = delete_overworld_sprite(self.root, self.path)
             if not messagebox.askyesno("Delete sprite",
@@ -388,14 +388,15 @@ class SpriteEditor:
                 if palette is None:
                     return
                 palette = palette.strip().upper()
-            if self.profile == "spaceworld97":
-                from .spaceworld_source import new_sprite
-                png, symbol, changes = new_sprite(self.root, name, walking, pixels)
+            register = getattr(self.game, "new_sprite", None)
+            if register:
+                png, symbol, changes = register(self.root, name, walking, pixels)
             else:
                 png, symbol, changes = new_overworld_sprite(self.root, name, walking, pixels, palette)
             warning = "This registers the sprite in the disassembly. Rebuild and test the ROM before using it."
-            if self.profile == "spaceworld97" and not walking:
-                warning += "\nThe 16 × 16 image will be repeated across the prototype’s six walking poses."
+            note = getattr(self.game, "sprite_registration_note", lambda _: "")(walking)
+            if note:
+                warning += "\n" + note
             if walking and self.root / "engine/overworld/map_sprites.asm" in changes:
                 warning += "\nThe sprite loader will be updated to use tile counts; existing IDs are preserved."
             if not messagebox.askyesno("Register " + symbol, warning, parent=self.w):
@@ -1009,7 +1010,7 @@ class SpriteEditor:
             self.palettes.update(self.overworld_choices)
         elif self.profile == "attributes":
             self.lh_presets = lost_horizons.lh_presets(self.root)
-        elif self.profile == "spaceworld97":
+        elif self.game.FEATURES.edit_rgb and hasattr(self.game, "pokemon_palette_choices"):
             self.battle_choices = self.read_palette_choices(self.game.pokemon_palette_choices)
             self.assignment_choices = self.battle_choices
             self.palettes.update(self.battle_choices)
@@ -1027,9 +1028,9 @@ class SpriteEditor:
         sample = None
         if self.path and sprite_category(root, self.path) == "Overworld":
             sample = (self.path, self.width, self.height, bytes(self.pixels))
-        elif self.profile == "spaceworld97":
-            path = root / "gfx/sprites/gold.png"
+        elif default_sprite := getattr(game, "default_context_sprite", None):
             try:
+                path = default_sprite(root)
                 sample = (path, *read_sprite(path.read_bytes()))
             except (OSError, ValueError):
                 pass

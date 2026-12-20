@@ -16,26 +16,27 @@ def get_game(profile):
 
 def detect_profile(root):
     from .games import ADAPTERS, BUILTIN_PROFILES
-    from .games import _lost_horizons, _pokered_gbc, _pokemon_yellow, _spaceworld97
+    from .games import _lost_horizons, _pokered_gbc, _pokemon_yellow
 
     builtin_labels = dict(BUILTIN_PROFILES.values())
-    for profile, adapter in reversed(tuple(ADAPTERS.items())):
-        if profile not in builtin_labels and adapter.matches(root):
-            return profile
-
     builtin_detectors = (
-        ("spaceworld97", _spaceworld97),
         ("attributes", _lost_horizons),
         ("gbc", _pokered_gbc),
         ("yellow", _pokemon_yellow),
     )
+    shared_formats = {"vanilla", *(profile for profile, _ in builtin_detectors)}
+    for profile, adapter in reversed(tuple(ADAPTERS.items())):
+        if profile not in shared_formats and adapter.matches(root):
+            return profile
+
     for profile, fallback in builtin_detectors:
         # Recognition remains available when a selectable module is removed.
         if ADAPTERS.get(profile, fallback).matches(root):
             if profile not in ADAPTERS:
                 raise ValueError(f"The {builtin_labels[profile]} game module is not installed.")
             return profile
-    if "vanilla" in ADAPTERS:
+    vanilla = ADAPTERS.get("vanilla")
+    if vanilla and vanilla.matches(root):
         return "vanilla"
     raise ValueError("No installed game module recognises this project.")
 
