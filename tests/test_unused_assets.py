@@ -121,6 +121,8 @@ class CleanupTests(unittest.TestCase):
                  "TilePairCollisionsLand::\n db GATE, $01, $06\n db -1\n")
         result = plan_cleanup(self.root, "house", Features(resize_blocksets=True), remove_tiles=True)
         self.assertEqual(result.marked_tiles[self.sheet], (1,))
+        gbc_result = plan_cleanup(self.root, "house", Features(shared_tile_palettes=True), remove_tiles=True)
+        self.assertEqual(gbc_result.marked_tiles[self.sheet], (1,))
 
         # A missing warp pointer falls back to protecting that entire table.
         self.put("data/tilesets/warp_tile_ids.asm",

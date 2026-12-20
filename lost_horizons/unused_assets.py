@@ -410,7 +410,7 @@ def plan_cleanup(root, tileset, features, *, remove_blocks=True, remove_tiles=Fa
             needed = engine_tiles | tile_ids(data, attrs, bank, features.tile_attributes)
             for constant, ids in references.scoped_tiles.items():
                 link = links.get(constant)
-                if link is None or link[1] == sheet or features.tile_attributes or features.shared_tile_palettes:
+                if link is None or link[1] == sheet or features.tile_attributes:
                     needed.update(ids)
             for other in blocksets:
                 if other == paths[0]:
