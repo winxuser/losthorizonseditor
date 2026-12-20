@@ -26,7 +26,6 @@ Please note, this toolkit has been built with AI.
 | Pokémon Red and Blue (pret/pokered) | Supported |
 | Pokémon Yellow (pret/pokeyellow) | Supported |
 | PokéRed-GBC (dannye/pokered-gbc) | Supported |
-| Pokémon Lost Horizons | Custom engine support |
 
 Support may vary depending on the features and engine modifications present in each disassembly.
 
@@ -42,7 +41,6 @@ Support may vary depending on the features and engine modifications present in e
 - Map duplication and deletion where supported.
 - Collision and walkability previews.
 - Map validation and block usage inspection.
-- Map creation for the Lost Horizons engine.
 - Day and night palette previews for compatible projects.
 
 ### Tileset Editor
@@ -57,8 +55,6 @@ Support may vary depending on the features and engine modifications present in e
 - PNG graphics importing.
 - Direct source PNG saving.
 - Tile palette assignment editing for compatible engines.
-- VRAM Bank 0 and Bank 1 support for Lost Horizons.
-- GBC tile attribute editing, including supported flip and priority flags.
 - Unused asset scan and cleanup with previews and backups. The tool checks saved map layouts and borders, preserves block and tile IDs, and marks unused tile slots with a black X. You can protect extra IDs used by custom scripts or engine code.
 
 ### Sprite Editor
@@ -82,7 +78,6 @@ Support may vary depending on the features and engine modifications present in e
 
 - Game Boy Color RGB555 palette editing.
 - Pokémon and trainer palette editing.
-- Normal and shiny Pokémon palettes for Lost Horizons.
 - Custom RGB palette support.
 - Overworld and player palette editing.
 - Live sprite previews while modifying colours.
@@ -118,12 +113,12 @@ Original Red, Blue and Yellow projects can browse palette colours and preview sp
 
 ### Windows and Linux desktop builds
 
-Download the appropriate x86-64 artifact from a successful run of [Package desktop builds](https://github.com/winxuser/losthorizonseditor/actions/workflows/package.yml). Sign in to GitHub to download workflow artifacts.
+Download the appropriate x86-64 archive from the [v0.0.29 prerelease](https://github.com/winxuser/losthorizonseditor/releases/tag/v0.0.29).
 
 | Platform | Launch |
 |---|---|
-| Windows | Extract the ZIP and double-click `LostHorizonsStudio.exe`. |
-| Linux | Extract the artifact ZIP, then run `tar -xzf LostHorizonsStudio-linux-x86_64.tar.gz` and `./LostHorizonsStudio/LostHorizonsStudio`. |
+| Windows | Extract the ZIP, open the `LostHorizonsStudio` folder, and double-click `LostHorizonsStudio.exe`. |
+| Linux | Run `tar -xzf LostHorizonsStudio-linux-x86_64.tar.gz`, then `./LostHorizonsStudio/LostHorizonsStudio`. |
 
 Keep the `_internal` folder alongside the executable. Both builds include Python, Tk and Pillow. You still need a supported disassembly, plus RGBDS and the appropriate build tools if you compile your modified game.
 
@@ -150,7 +145,7 @@ RGBDS and the appropriate build tools are also required if you intend to compile
 Clone the repository:
 
 ```bash
-git clone https://github.com/winxuser/losthorizonseditor.git
+git clone --branch v0.0.29 https://github.com/winxuser/losthorizonseditor.git
 cd losthorizonseditor
 ```
 

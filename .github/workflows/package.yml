@@ -3,7 +3,7 @@ name: Package desktop builds
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "release/v*"]
     paths:
       - ".github/workflows/package.yml"
       - "LostHorizonsStudio.spec"
@@ -40,6 +40,23 @@ jobs:
         run: python -m pip install -r requirements-build.txt
       - name: Build the application
         run: python -m PyInstaller --noconfirm LostHorizonsStudio.spec
+      - name: Check public game profiles
+        if: startsWith(github.ref, 'refs/heads/release/v')
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          expected = {"vanilla.py", "pokemon_yellow.py", "pokered_gbc.py"}
+          for folder in (
+              Path("lost_horizons/games"),
+              Path("dist/LostHorizonsStudio/_internal/lost_horizons/games"),
+          ):
+              files = {path.name for path in folder.glob("*.py")}
+              profiles = {name for name in files if not name.startswith("_")} - {"features.py"}
+              if profiles != expected or "_lost_horizons.py" in files:
+                  raise SystemExit(f"Unexpected public profiles in {folder}: {sorted(files)}")
+          PY
       - name: Check Linux launcher
         if: runner.os == 'Linux'
         run: |
@@ -75,6 +92,10 @@ jobs:
       - name: Archive Linux build
         if: runner.os == 'Linux'
         run: tar -C dist -czf dist/LostHorizonsStudio-linux-x86_64.tar.gz LostHorizonsStudio
+      - name: Archive Windows build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/LostHorizonsStudio -DestinationPath dist/LostHorizonsStudio-windows-x86_64.zip
       - name: Upload Linux build
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v7
@@ -87,5 +108,41 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: LostHorizonsStudio-windows-x86_64
-          path: dist/LostHorizonsStudio/
+          path: dist/LostHorizonsStudio-windows-x86_64.zip
           if-no-files-found: error
+
+  publish:
+    name: Publish public prerelease
+    if: startsWith(github.ref, 'refs/heads/release/v')
+    needs: package
+    runs-on: ubuntu-22.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download verified builds
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name LostHorizonsStudio-linux-x86_64 --dir release
+          gh run download "$GITHUB_RUN_ID" --name LostHorizonsStudio-windows-x86_64 --dir release
+      - name: Publish the release
+        run: |
+          version="${GITHUB_REF_NAME#release/}"
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cat > release/notes.md <<'EOF'
+          Public preview builds for Windows and Linux x86-64. Includes game profiles
+          for Pokémon Red/Blue, Pokémon Yellow, and PokéRed-GBC.
+
+          Extract the appropriate archive and keep the `_internal` folder next to
+          the executable. On Windows, open `LostHorizonsStudio.exe`. On Linux, run
+          `./LostHorizonsStudio/LostHorizonsStudio` from the extraction directory.
+
+          Open the root of your disassembly in the editor. Use your project's
+          normal build tools to compile a ROM after editing.
+          EOF
+          gh release create "$version" --target "$GITHUB_SHA" --prerelease \
+            --title "Lost Horizons Studio $version" --notes-file release/notes.md \
+            release/LostHorizonsStudio-linux-x86_64.tar.gz \
+            release/LostHorizonsStudio-windows-x86_64.zip
