@@ -108,7 +108,9 @@ class SpriteEditor:
             ("Import PNG", self.import_png), ("Export PNG", self.export_png), ("In-Context Preview", self.in_context_preview),
             ("Clean backups…", lambda: clean_backups(self.root, self.w, self.status)), ("Sprite Sets", self.sprite_sets)
         ):
-            ttk.Button(bar, text=label, command=action, state="disabled" if (self.profile == "attributes" and label == "Sprite Sets") else "normal").pack(side="left", padx=3)
+            enabled = label != "Sprite Sets" or self.profile not in ("attributes", "spaceworld97")
+            ttk.Button(bar, text=label, command=action,
+                       state="normal" if enabled else "disabled").pack(side="left", padx=3)
         tools = ttk.Frame(w, padding=(8, 0))
         tools.pack(fill="x")
         for label, action in (
@@ -976,6 +978,10 @@ class SpriteEditor:
             self.palettes.update(self.overworld_choices)
         elif self.profile == "attributes":
             self.lh_presets = lost_horizons.lh_presets(self.root)
+        elif self.profile == "spaceworld97":
+            self.battle_choices = self.read_palette_choices(self.game.pokemon_palette_choices)
+            self.assignment_choices = self.battle_choices
+            self.palettes.update(self.battle_choices)
         self.preview_box.configure(values=list(self.palettes))
         if self.path:
             self.load_assignment()
@@ -990,6 +996,12 @@ class SpriteEditor:
         sample = None
         if self.path and sprite_category(root, self.path) == "Overworld":
             sample = (self.path, self.width, self.height, bytes(self.pixels))
+        elif self.profile == "spaceworld97":
+            path = root / "gfx/sprites/gold.png"
+            try:
+                sample = (path, *read_sprite(path.read_bytes()))
+            except (OSError, ValueError):
+                pass
 
         def sprite_palette(path, map_name, entry, stage):
             try:
@@ -1006,7 +1018,8 @@ class SpriteEditor:
             return warp_preview(root, name, entry, profile, stage, context_preview=True)
 
         in_context_preview.open_preview(
-            root, map_catalog, context_map, detect_profile, read_sprite,
+            root, getattr(game, "context_catalog", map_catalog),
+            getattr(game, "context_map", context_map), detect_profile, read_sprite,
             walking_frames, pokered_gbc.gbc_overworld_choices, parent=self.w,
             stages=stages, sample=sample, sprite_palette=sprite_palette
         )

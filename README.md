@@ -1,6 +1,6 @@
 # Lost Horizons Studio
 
-**An all-in-one Pokémon Generation I disassembly editing toolkit.**
+**A Pokémon disassembly editing toolkit for Generation I and the Space World ’97 prototype.**
 
 ![Version](https://img.shields.io/badge/version-0.0.29-blue)
 ![Status](https://img.shields.io/badge/status-in%20development-orange)
@@ -9,13 +9,13 @@
 
 ## About
 
-Lost Horizons Studio is a graphical development toolkit designed to make editing Pokémon Generation I disassemblies easier and more accessible.
+Lost Horizons Studio is a graphical development toolkit for editing Pokémon disassembly source files.
 
 Originally developed as an internal map editing tool for Pokémon Lost Horizons, the project has since grown into an integrated development environment featuring map, tileset, sprite, palette and town map editing.
 
 Unlike traditional binary ROM hacking tools, Lost Horizons Studio works directly with disassembly source files, allowing developers to make visual changes while maintaining control over their project's source code.
 
-The goal is to reduce the need to switch between multiple external tools and provide a central application for Pokémon Generation I development.
+The goal is to reduce the need to switch between multiple external tools and provide a central application for supported disassemblies.
 
 Please note, this toolkit has been built with AI.
 
@@ -26,9 +26,12 @@ Please note, this toolkit has been built with AI.
 | Pokémon Red and Blue (pret/pokered) | Supported |
 | Pokémon Yellow (pret/pokeyellow) | Supported |
 | PokéRed-GBC (dannye/pokered-gbc) | Supported |
+| Pokémon Gold / Silver Space World ’97 (pret/pokegold-spaceworld) | Prototype support |
 | Pokémon Lost Horizons | Custom engine support |
 
 Support may vary depending on the features and engine modifications present in each disassembly.
+
+Space World ’97 supports painting existing maps, editing metatiles, editing source PNGs and Pokémon palette assignments, editing SGB colours, and painting the town map. Tileset and town-map PNGs are available under **Other graphics** in the Sprite Editor. Prototype map dimensions, events, collision tables, and landmark positions are outside the current edit tools.
 
 ## Features
 

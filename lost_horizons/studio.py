@@ -72,7 +72,17 @@ def launch_studio():
             continue
         window = tk.Toplevel(w)
         w.withdraw()
-        if selected == "map":
+        custom_editor = getattr(get_game(profile), "open_project_editor", None)
+        try:
+            editor = custom_editor(selected, window, root) if custom_editor else None
+        except (OSError, ValueError, KeyError) as exc:
+            messagebox.showerror("Open editor", str(exc), parent=window)
+            window.destroy()
+            w.deiconify()
+            continue
+        if editor is not None:
+            w.wait_window(window)
+        elif selected == "map":
             window.withdraw()
             editor = App(window, root)
             map_editor = editor.map_editor(standalone=True)
@@ -93,7 +103,7 @@ def launch_studio():
                 continue
         else:
             editor = SpriteEditor(window, root)
-        if selected != "map":
+        if window.winfo_exists():
             w.wait_window(window)
         choice = (editor.root, detect_profile(editor.root))
         w.deiconify()

@@ -16,7 +16,7 @@ def get_game(profile):
 
 def detect_profile(root):
     from .games import ADAPTERS, BUILTIN_PROFILES
-    from .games import _lost_horizons, _pokered_gbc, _pokemon_yellow
+    from .games import _lost_horizons, _pokered_gbc, _pokemon_yellow, _spaceworld97
 
     builtin_labels = dict(BUILTIN_PROFILES.values())
     for profile, adapter in reversed(tuple(ADAPTERS.items())):
@@ -24,6 +24,7 @@ def detect_profile(root):
             return profile
 
     builtin_detectors = (
+        ("spaceworld97", _spaceworld97),
         ("attributes", _lost_horizons),
         ("gbc", _pokered_gbc),
         ("yellow", _pokemon_yellow),

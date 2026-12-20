@@ -29,7 +29,7 @@ def sprite_category(root, path):
             return "Pokémon back"
     if parts[:2] == ("gfx", "sprites"):
         return "Overworld"
-    if parts[:2] in (("gfx", "trainers"), ("gfx", "gstrainers")) or parts[:3] == ("gfx", "pics", "trainers"):
+    if parts[:2] in (("gfx", "trainers"), ("gfx", "gstrainers"), ("gfx", "trainer")) or parts[:3] == ("gfx", "pics", "trainers"):
         return "Trainers"
     return "Other graphics"
 
