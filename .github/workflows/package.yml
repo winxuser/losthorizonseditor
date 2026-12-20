@@ -39,6 +39,8 @@ jobs:
       - name: Install build dependencies
         run: python -m pip install -r requirements-build.txt
       - name: Build the application
+        env:
+          LOST_HORIZONS_PUBLIC_BUILD: ${{ startsWith(github.ref, 'refs/heads/release/v') && '1' || '0' }}
         run: python -m PyInstaller --noconfirm LostHorizonsStudio.spec
       - name: Check public game profiles
         if: startsWith(github.ref, 'refs/heads/release/v')
@@ -48,14 +50,15 @@ jobs:
           from pathlib import Path
 
           expected = {"vanilla.py", "pokemon_yellow.py", "pokered_gbc.py"}
-          for folder in (
-              Path("lost_horizons/games"),
-              Path("dist/LostHorizonsStudio/_internal/lost_horizons/games"),
-          ):
-              files = {path.name for path in folder.glob("*.py")}
-              profiles = {name for name in files if not name.startswith("_")} - {"features.py"}
-              if profiles != expected or "_lost_horizons.py" in files:
-                  raise SystemExit(f"Unexpected public profiles in {folder}: {sorted(files)}")
+          source = Path("lost_horizons/games")
+          private_files = {"lost_horizons.py", "_lost_horizons.py"}
+          if not all((source / name).is_file() for name in private_files):
+              raise SystemExit("The release source is missing the Lost Horizons adapter.")
+          folder = Path("dist/LostHorizonsStudio/_internal/lost_horizons/games")
+          files = {path.name for path in folder.glob("*.py")}
+          profiles = {name for name in files if not name.startswith("_")} - {"features.py"}
+          if profiles != expected or files & private_files:
+              raise SystemExit(f"Unexpected public profiles in {folder}: {sorted(files)}")
           PY
       - name: Check Linux launcher
         if: runner.os == 'Linux'
@@ -142,7 +145,19 @@ jobs:
           Open the root of your disassembly in the editor. Use your project's
           normal build tools to compile a ROM after editing.
           EOF
-          gh release create "$version" --target "$GITHUB_SHA" --prerelease \
-            --title "Lost Horizons Studio $version" --notes-file release/notes.md \
-            release/LostHorizonsStudio-linux-x86_64.tar.gz \
-            release/LostHorizonsStudio-windows-x86_64.zip
+          files=(release/LostHorizonsStudio-linux-x86_64.tar.gz release/LostHorizonsStudio-windows-x86_64.zip)
+          if gh release view "$version" >/dev/null 2>&1; then
+            # Bring the initial prerelease tag forward to the complete source snapshot.
+            tag="repos/$GH_REPO/git/refs/tags/$version"
+            previous="$(gh api "$tag" --jq .object.sha)"
+            if [[ "$previous" == "62c52b5ca231593edd1dae51c564d6500d2e5569" ]]; then
+              gh api --method PATCH "$tag" -f sha="$GITHUB_SHA" -F force=false >/dev/null
+            elif [[ "$previous" != "$GITHUB_SHA" ]]; then
+              echo "The release tag points to a different source revision." >&2
+              exit 1
+            fi
+            gh release upload "$version" "${files[@]}" --clobber
+          else
+            gh release create "$version" --target "$GITHUB_SHA" --prerelease \
+              --title "Lost Horizons Studio $version" --notes-file release/notes.md "${files[@]}"
+          fi

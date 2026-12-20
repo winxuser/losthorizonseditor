@@ -26,6 +26,7 @@ Please note, this toolkit has been built with AI.
 | Pokémon Red and Blue (pret/pokered) | Supported |
 | Pokémon Yellow (pret/pokeyellow) | Supported |
 | PokéRed-GBC (dannye/pokered-gbc) | Supported |
+| Pokémon Lost Horizons | Available when running from source |
 
 Support may vary depending on the features and engine modifications present in each disassembly.
 
@@ -121,6 +122,8 @@ Download the appropriate x86-64 archive from the [v0.0.29 prerelease](https://gi
 | Linux | Run `tar -xzf LostHorizonsStudio-linux-x86_64.tar.gz`, then `./LostHorizonsStudio/LostHorizonsStudio`. |
 
 Keep the `_internal` folder alongside the executable. Both builds include Python, Tk and Pillow. You still need a supported disassembly, plus RGBDS and the appropriate build tools if you compile your modified game.
+
+The public executables include Red/Blue, Yellow and PokéRed-GBC. The Lost Horizons adapter is available in the source checkout.
 
 Game profiles in a desktop build live in `_internal/lost_horizons/games/`. Remove a profile's Python file and restart to hide it from the game picker.
 

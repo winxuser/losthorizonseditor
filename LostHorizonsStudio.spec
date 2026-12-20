@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import sys
 
 from PyInstaller.utils.hooks import collect_submodules
@@ -6,11 +7,18 @@ from PyInstaller.utils.hooks import collect_submodules
 
 root = Path(SPECPATH)
 games = "lost_horizons.games"
+excluded_games = []
+if os.environ.get("LOST_HORIZONS_PUBLIC_BUILD") == "1":
+    excluded_games = [f"{games}.lost_horizons", f"{games}._lost_horizons"]
 
 analysis = Analysis(
     [str(root / "lost_horizons_editor.py")],
     pathex=[str(root)],
-    hiddenimports=collect_submodules(games) if (root / "lost_horizons/games").is_dir() else [],
+    hiddenimports=(
+        collect_submodules(games, filter=lambda name: name not in excluded_games)
+        if (root / "lost_horizons/games").is_dir() else []
+    ),
+    excludes=excluded_games,
     # Keep discovery file-based and allow users to remove optional adapters.
     module_collection_mode={games: "py"},
 )
