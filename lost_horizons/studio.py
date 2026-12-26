@@ -34,13 +34,15 @@ def editor_dialog(w, root, profile):
         result.append(name)
         win.destroy()
 
-    features = get_game(profile).FEATURES
+    game = get_game(profile)
+    features = game.FEATURES
     for name, label, enabled in (
         ("map", "Map Editor", True),
         ("tileset", "Tileset Editor", True),
         ("sprites", "Sprite Editor", True),
         ("palette", "Palette Editor" if features.edit_rgb else "Palette Editor (read-only colours)", True),
         ("town", "Town Map Editor (Nihon)" if features.raw_town_map else "Town Map Editor", True),
+        *((name, label, True) for name, label in getattr(game, "EXTRA_EDITORS", ())),
         ("project", "Back to game selection", True)
     ):
         ttk.Button(win, text=label, command=lambda name=name: select(name),

@@ -34,3 +34,13 @@ from ._lost_horizons import (
     region2_outdoor_plan,
     sprite_preview_colors,
 )
+
+
+EXTRA_EDITORS = (("party_icons", "Party Icon Editor"),)
+
+
+def open_project_editor(name, window, root):
+    if name == "party_icons":
+        from ._lh_party_icons import PartyIconEditor
+
+        return PartyIconEditor(window, root)

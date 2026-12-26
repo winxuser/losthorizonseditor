@@ -125,6 +125,8 @@ Keep the `_internal` folder alongside the executable. Both builds include Python
 
 The public executables include Red/Blue, Yellow and PokéRed-GBC. The Lost Horizons adapter is available in the source checkout.
 
+The source-only Lost Horizons Party Icon Editor previews a six-member party, edits both icon animation frames, creates species-specific icons from the game’s fallback artwork, and edits normal/shiny Pokémon palettes. Party icons share their palettes with battle sprites. Rebuild the disassembly after saving; its existing icon generator registers new PNGs automatically.
+
 Game profiles in a desktop build live in `_internal/lost_horizons/games/`. Remove a profile's Python file and restart to hide it from the game picker.
 
 To build a copy locally, install Python 3.12 with Tkinter on the target platform, then run these commands from the repository root. On Windows, `py -3.12` can be used in place of `python`.

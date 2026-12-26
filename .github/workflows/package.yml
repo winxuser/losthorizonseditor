@@ -51,7 +51,7 @@ jobs:
 
           expected = {"vanilla.py", "pokemon_yellow.py", "pokered_gbc.py"}
           source = Path("lost_horizons/games")
-          private_files = {"lost_horizons.py", "_lost_horizons.py"}
+          private_files = {"lost_horizons.py", "_lost_horizons.py", "_lh_party_icons.py"}
           if not all((source / name).is_file() for name in private_files):
               raise SystemExit("The release source is missing the Lost Horizons adapter.")
           folder = Path("dist/LostHorizonsStudio/_internal/lost_horizons/games")
