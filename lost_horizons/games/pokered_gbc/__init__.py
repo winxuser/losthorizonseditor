@@ -1,6 +1,6 @@
-"""Selectable game profile. Shared format code lives in _pokered_gbc.py."""
+"""Selectable game profile. Implementation lives in adapter.py."""
 
-from ._pokered_gbc import (
+from .adapter import (
     FEATURES,
     GBC_LIGHTING,
     TRAINER_ORDER,

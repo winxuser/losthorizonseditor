@@ -2,13 +2,13 @@
 
 import re
 
-from ..map_palettes import DMG, LABELS, palettes
-from ..palette_data import RGBPaletteSource, gbc_preview_candidates, rgb_sources
-from ..source_io import asm_lines, write_resize
-from ..sprite_assets import sprite_category, sprite_paths
-from ..tilesets import NAMES
-from ..features import Features
-from ..profiles import matches_gbc as matches
+from ...map_palettes import DMG, LABELS, palettes
+from ...palette_data import RGBPaletteSource, gbc_preview_candidates, rgb_sources
+from ...source_io import asm_lines, write_resize
+from ...sprite_assets import sprite_category, sprite_paths
+from ...tilesets import NAMES
+from ...features import Features
+from ...profiles import matches_gbc as matches
 
 FEATURES = Features(edit_overworld_sprites=True, edit_rgb=True, shared_tile_palettes=True,
                     town_map_extra_palette_tile=5)

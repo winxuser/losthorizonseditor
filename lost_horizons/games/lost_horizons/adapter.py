@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from ..map_data import (
+from ...map_data import (
     append_event,
     blockset_name,
     map_catalog,
@@ -13,14 +13,17 @@ from ..map_data import (
     parse_events,
     resize_limits,
 )
-from ..map_palettes import STAGES, palettes
-from ..palette_data import RGBPaletteSource, gbc_preview_candidates
-from ..profiles import grouped_map_engine, implicit_connection_flags, require_map_creation
-from ..source_io import asm_lines
-from ..sprite_assets import sprite_category, sprite_paths
-from ..tilesets import TILESET_IDS
-from ..features import Features
-from ..profiles import matches_attributes as matches
+from .map_palettes import (
+    map_colors, map_stages, map_slot_labels, edit_map_palette_slots,
+    palette_documents as map_palette_documents, stage_label,
+)
+from ...palette_data import RGBPaletteSource, gbc_preview_candidates
+from ...profiles import grouped_map_engine, implicit_connection_flags, require_map_creation
+from ...source_io import asm_lines
+from ...sprite_assets import sprite_category, sprite_paths
+from ...tilesets import TILESET_IDS
+from ...features import Features
+from ...profiles import matches_attributes as matches
 
 FEATURES = Features(blockset_extensions=(".bst", ".attr"), edit_rgb=True,
                     resize_blocksets=True, create_maps=True, raw_town_map=True,
@@ -399,6 +402,12 @@ def lh_palette_documents(root):
             docs.append((doc, labels))
         except (OSError, UnicodeError, ValueError) as exc:
             errors.append(f"{path.name}: {exc}")
+    try:
+        map_docs, map_errors = map_palette_documents(root)
+        docs.extend(map_docs)
+        errors.extend(map_errors)
+    except (OSError, ValueError) as exc:
+        errors.append("Map palette library: " + str(exc))
     return docs, errors
 
 
@@ -439,15 +448,6 @@ def lh_preview_candidates(doc,group,indexes):
     if name=="sgb_palettes.asm":
         return players.get(doc.names[group],[])
     return gbc_preview_candidates(doc,group,({},overworld))
-
-
-def map_stages(root, entries, *, context_preview=False):
-    folder = root / "color/data"
-    return ["Day"] + [stage for stage in STAGES if stage != "Day"
-                      and (folder / f"map_palettes_{stage.lower()}.asm").exists()]
-
-
-map_colors = palettes
 
 
 def preview_map_colors(root, tileset, stage, map_name, entries):
@@ -704,7 +704,7 @@ def region2_outdoor_plan(
         raise ValueError("Region 2 roof tables are missing.")
     for path in roof_files:
         suffix = path.stem.removeprefix("roofpalettes")
-        stage = suffix[1:].capitalize() if suffix else ""
+        stage = stage_label(suffix[1:].replace("_", " ").title()) if suffix else ""
         label = "Region2RoofPalettes" + stage
         roof = "PalletRoof" + ("_" + stage if stage else "")
         if not re.search(r"(?m)^" + roof + r"::?\s*$", path.read_text()):

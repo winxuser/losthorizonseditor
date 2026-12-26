@@ -127,7 +127,9 @@ The public executables include Red/Blue, Yellow and PokéRed-GBC. The Lost Horiz
 
 The source-only Lost Horizons Party Icon Editor previews a six-member party, edits both icon animation frames, creates species-specific icons from the game’s fallback artwork, and edits normal/shiny Pokémon palettes. Party icons share their palettes with battle sprites. Rebuild the disassembly after saving; its existing icon generator registers new PNGs automatically.
 
-Game profiles in a desktop build live in `_internal/lost_horizons/games/`. Remove a profile's Python file and restart to hide it from the game picker.
+Lost Horizons map editing supports the expanded 64-source-palette library and all twelve lighting stages. In the Map or Tileset Editor, use **Palette slots** to select which source palette each of the eight hardware BG slots uses. RGB colours can be edited in the Palette Editor. Assignments are saved to the disassembly; per-tile attributes remain unchanged.
+
+Game profiles in a desktop build live in `_internal/lost_horizons/games/`. Remove a profile's folder and restart to hide it from the game picker.
 
 To build a copy locally, install Python 3.12 with Tkinter on the target platform, then run these commands from the repository root. On Windows, `py -3.12` can be used in place of `python`.
 
@@ -172,7 +174,7 @@ Launch the application:
 python3 lost_horizons_editor.py
 ```
 
-Keep the `lost_horizons/` package folder next to the main editor script. The selectable game profiles live in `lost_horizons/games/`. Remove a profile's Python file and restart to hide it from the game picker. Files beginning with `_` provide shared format support.
+Keep the `lost_horizons/` package folder next to the main editor script. The selectable game profiles live in `lost_horizons/games/`. Remove a profile's folder and restart to hide it from the game picker. Each built-in game is a self-contained package with its own adapter and supporting files. Third-party single-file adapters still work.
 
 ### Using the Editor
 

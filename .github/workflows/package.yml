@@ -49,16 +49,15 @@ jobs:
           python - <<'PY'
           from pathlib import Path
 
-          expected = {"vanilla.py", "pokemon_yellow.py", "pokered_gbc.py"}
+          expected = {"vanilla", "pokemon_yellow", "pokered_gbc"}
           source = Path("lost_horizons/games")
-          private_files = {"lost_horizons.py", "_lost_horizons.py", "_lh_party_icons.py"}
-          if not all((source / name).is_file() for name in private_files):
+          if not (source / "lost_horizons" / "__init__.py").is_file():
               raise SystemExit("The release source is missing the Lost Horizons adapter.")
           folder = Path("dist/LostHorizonsStudio/_internal/lost_horizons/games")
-          files = {path.name for path in folder.glob("*.py")}
-          profiles = {name for name in files if not name.startswith("_")} - {"features.py"}
-          if profiles != expected or files & private_files:
-              raise SystemExit(f"Unexpected public profiles in {folder}: {sorted(files)}")
+          profiles = {path.name for path in folder.iterdir()
+                      if path.is_dir() and (path / "__init__.py").is_file()}
+          if profiles != expected or (folder / "lost_horizons").exists():
+              raise SystemExit(f"Unexpected public profiles in {folder}: {sorted(profiles)}")
           PY
       - name: Check Linux launcher
         if: runner.os == 'Linux'

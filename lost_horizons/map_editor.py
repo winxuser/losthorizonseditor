@@ -96,6 +96,8 @@ class MapEditor:
         )
         st.pack(side="left", padx=4)
         st.bind("<<ComboboxSelected>>", lambda e: self.refresh_palette())
+        if hasattr(app.game, "edit_map_palette_slots"):
+            ttk.Button(preview, text="Palette slots…", command=self.edit_palette_slots).pack(side="left", padx=4)
         self.palette_info = tk.StringVar()
         ttk.Label(preview, textvariable=self.palette_info).pack(side="left", padx=4)
         tools = ttk.Frame(self.win)
@@ -1139,6 +1141,20 @@ class MapEditor:
                 self.event_raw = new
             self.select_event(ev[0])
             self.update_info()
+
+    def edit_palette_slots(self):
+        if not self.loaded:
+            return
+        try:
+            def changed():
+                self.app.refresh_palette()
+                self.refresh_palette()
+
+            self.app.game.edit_map_palette_slots(
+                self.win, self.app.root, self.app.loaded, self.stage.get(), self.loaded, changed,
+                sample=lambda colors: self.app.block_image(self.brush, 4, colors, collision=False))
+        except (OSError, ValueError, KeyError, IndexError) as exc:
+            messagebox.showerror("Map palette slots", str(exc), parent=self.win)
 
     def load_palette(self):
         try:

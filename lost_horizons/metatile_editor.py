@@ -196,6 +196,7 @@ class App:
         ttk.Button(right, text="Reload graphics / palettes", command=self.reload).pack(fill="x")
         self.rgb_button = ttk.Button(right, text="Visual RGB palette editor…", command=self.rgb_editor)
         self.rgb_button.pack(fill="x")
+        self.slot_button = ttk.Button(right, text="Assign map palette slots…", command=self.edit_palette_slots)
         ttk.Label(
             right,
             text="Left click: paint or inspect\nRight click: sample tile and attributes\nPink checker: unavailable or reserved tile",
@@ -220,6 +221,9 @@ class App:
         self.sgb_entries = sgb_palette_entries(self.root) if not self.game.FEATURES.edit_rgb else []
         self.legacy_button.configure(state="normal" if self.game.FEATURES.shared_tile_palettes else "disabled")
         self.rgb_button.configure(state="disabled" if not self.game.FEATURES.edit_rgb else "normal")
+        self.slot_button.pack_forget()
+        if hasattr(self.game, "edit_map_palette_slots"):
+            self.slot_button.pack(fill="x", after=self.rgb_button)
         self.stage_combo["values"] = self.stage_choices()
         self.stage.set(self.stage_choices()[0])
         self.bank = 0
@@ -422,7 +426,26 @@ class App:
             self.colors = [[tuple(bytes.fromhex(c)) for c in p.split()] for p in DEFAULT]
             self.source = "Illustrative palettes: " + str(e)
             messagebox.showwarning("Palette source", self.source)
+        self.slot_labels = LABELS
+        if hasattr(self.game, "map_slot_labels"):
+            try:
+                self.slot_labels = self.game.map_slot_labels(
+                    self.root, self.loaded, None if self.map_preview.get() == "Base tileset" else self.map_preview.get())
+            except (OSError, ValueError, KeyError, IndexError):
+                pass
         self.redraw()
+
+    def edit_palette_slots(self):
+        if not self.doc or not hasattr(self.game, "edit_map_palette_slots"):
+            return
+        root, name = self.root, self.loaded
+        map_name = None if self.map_preview.get() == "Base tileset" else self.map_preview.get()
+        try:
+            self.game.edit_map_palette_slots(
+                self.w, root, name, self.stage.get(), map_name, self.refresh_palette,
+                sample=lambda colors: self.block_image(self.block, 4, colors, collision=False))
+        except (OSError, ValueError, KeyError, IndexError) as exc:
+            messagebox.showerror("Map palette slots", str(exc), parent=self.w)
 
     def rgb_editor(self):
         if not self.game.FEATURES.edit_rgb or not self.doc:
@@ -487,7 +510,11 @@ class App:
 
         def load(i):
             try:
-                doc = RGBPaletteSource(* sources[i])
+                path, kind = sources[i]
+                if hasattr(self.game, "map_palette_document") and path.name.startswith("map_palettes"):
+                    doc = self.game.map_palette_document(self.root, path)
+                else:
+                    doc = RGBPaletteSource(path, kind)
             except(OSError, ValueError) as exc:
                 messagebox.showerror("Palette source", str(exc), parent=win)
                 files.current(state["file"])
@@ -735,7 +762,7 @@ class App:
         y = self.cell // 4 * 80
         c.create_rectangle(x + 1, y + 1, x + 79, y + 79, outline=theme.ACCENT, tags=("theme_accent",), width=3)
         k = self.block * 16 + self.cell
-        self.title.set(f"BLOCK {self.block:02X} | CELL {self.cell:X} | TILE {self.doc.t[k]:02X}\nBANK {(self.doc.a[k]>>3)&1} | {LABELS[self.doc.a[k]&7]} | ATTR {self.doc.a[k]:02X}")
+        self.title.set(f"BLOCK {self.block:02X} | CELL {self.cell:X} | TILE {self.doc.t[k]:02X}\nBANK {(self.doc.a[k]>>3)&1} | {getattr(self, 'slot_labels', LABELS)[self.doc.a[k]&7]} | ATTR {self.doc.a[k]:02X}")
         if not self.game.FEATURES.tile_attributes:
             self.title.set(f"BLOCK {self.block:02X} | CELL {self.cell:X} | TILE {self.doc.t[k]:02X}\n" + ("Shared tile palette" if self.game.FEATURES.shared_tile_palettes else "DMG / SGB preview"))
         self.status.set(f"{self.loaded} | {len(self.doc.t)//16} blocks | {'Unsaved' if self.doc.state()!=self.doc.saved else 'Saved'} | {self.source}")
@@ -775,7 +802,7 @@ class App:
                     fill="#%02x%02x%02x" % col,
                     outline=""
                 )
-            c.create_text(x + 38, y + 35, text=f"{i} {LABELS[i]}", fill=theme.INK, tags=("theme_text",))
+            c.create_text(x + 38, y + 35, text=f"{i} {getattr(self, 'slot_labels', LABELS)[i]}", fill=theme.INK, tags=("theme_text",))
             if i == p:
                 c.create_rectangle(x, y, x + 78, y + 47, outline=theme.ACCENT, tags=("theme_accent",), width=2)
 

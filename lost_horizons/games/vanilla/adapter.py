@@ -1,8 +1,8 @@
 """Vanilla Pokémon Red and Blue disassembly rules."""
 
-from ..features import Features
-from ..profiles import matches_vanilla as matches
-from ..retail import (
+from ...features import Features
+from ...profiles import matches_vanilla as matches
+from ...retail import (
     map_colors,
     map_stages,
     pokemon_palette_choices,

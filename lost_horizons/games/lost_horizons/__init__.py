@@ -1,6 +1,6 @@
-"""Selectable game profile. Shared format code lives in _lost_horizons.py."""
+"""Selectable game profile. Implementation lives in adapter.py."""
 
-from ._lost_horizons import (
+from .adapter import (
     FEATURES,
     LHPortraitPaletteSource,
     create_map_plan,
@@ -23,6 +23,8 @@ from ._lost_horizons import (
     lh_rgb,
     lh_trainer_pictures,
     map_colors,
+    map_slot_labels,
+    edit_map_palette_slots,
     map_stages,
     matches,
     outdoor_sprite_sets,
@@ -41,6 +43,8 @@ EXTRA_EDITORS = (("party_icons", "Party Icon Editor"),)
 
 def open_project_editor(name, window, root):
     if name == "party_icons":
-        from ._lh_party_icons import PartyIconEditor
+        from .party_icons import PartyIconEditor
 
         return PartyIconEditor(window, root)
+
+from .map_palettes import map_palette_document

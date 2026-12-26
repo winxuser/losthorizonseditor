@@ -9,13 +9,14 @@ root = Path(SPECPATH)
 games = "lost_horizons.games"
 excluded_games = []
 if os.environ.get("LOST_HORIZONS_PUBLIC_BUILD") == "1":
-    excluded_games = [f"{games}.lost_horizons", f"{games}._lost_horizons", f"{games}._lh_party_icons"]
+    excluded_games = [f"{games}.lost_horizons"]
 
 analysis = Analysis(
     [str(root / "lost_horizons_editor.py")],
     pathex=[str(root)],
     hiddenimports=(
-        collect_submodules(games, filter=lambda name: name not in excluded_games)
+        collect_submodules(games, filter=lambda name: not any(name == game or name.startswith(game + ".")
+                                                               for game in excluded_games))
         if (root / "lost_horizons/games").is_dir() else []
     ),
     excludes=excluded_games,

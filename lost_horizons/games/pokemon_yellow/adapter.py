@@ -1,9 +1,9 @@
 """Pokémon Yellow disassembly rules."""
 
-from ..features import Features
-from ..palette_data import sgb_palette_entries
-from ..profiles import matches_yellow as matches
-from ..retail import (
+from ...features import Features
+from ...palette_data import sgb_palette_entries
+from ...profiles import matches_yellow as matches
+from ...retail import (
     map_colors,
     map_stages,
     pokemon_palette_entry,
@@ -11,7 +11,7 @@ from ..retail import (
     sprite_preview_colors,
     trainer_palette_entry,
 )
-from ..retail import pokemon_palette_choices as retail_palette_choices
+from ...retail import pokemon_palette_choices as retail_palette_choices
 
 FEATURES = Features(extra_sprite_folders=("gfx/pikachu", "gfx/surfing_pikachu", "gfx/player"))
 

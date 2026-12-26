@@ -142,6 +142,8 @@ class PaletteEditor:
         return docs, errors
 
     def preview_candidates(self, doc, group):
+        if getattr(doc, "map_palette_source", False):
+            return []
         if self.preview_index is None:
             if self.editable:
                 self.preview_index = self.game.palette_preview_index(self.root)
@@ -203,6 +205,8 @@ class PaletteEditor:
         if self.preview_mode.get()=="Manual PNG":
             self.sample=self.manual_sample
             self.preview_name.set("Manual preview" if self.sample else "Choose Preview PNG to load an image.")
+        elif getattr(doc, "map_palette_source", False):
+            self.preview_name.set("Map background palette — use Palette slots in the Map or Tileset Editor for a live block preview.")
         elif len(doc.groups[self.group])==4:
             self.preview_paths = self.preview_candidates(doc, self.group)
             self.preview_paths = sorted(set(self.preview_paths))

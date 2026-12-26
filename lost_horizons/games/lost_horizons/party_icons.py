@@ -5,11 +5,11 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import colorchooser, messagebox, ttk
 
-from ..backup_dialog import clean_backups
-from ..graphics import read_sprite, sprite_png
-from ..source_io import asm_lines, incbin_labels, source_path, write_resize
-from ..theme import settings_menu, WrappingToolbar
-from ._lost_horizons import LHPortraitPaletteSource, lh_presets
+from ...backup_dialog import clean_backups
+from ...graphics import read_sprite, sprite_png
+from ...source_io import asm_lines, incbin_labels, source_path, write_resize
+from ...theme import settings_menu, WrappingToolbar
+from .adapter import LHPortraitPaletteSource, lh_presets
 
 
 def constants(path):
@@ -61,7 +61,7 @@ class PartyIconSource:
                       if line.startswith("nybble ")]
         icon_ids = constants(path("constants/icon_constants.asm"))
         pointers = [line.split()[1] for line in asm_lines(path("data/pokemon/fallback_icon_pointers.asm"))
-                    if line.startswith("dw ")]
+                    if line.startswith(("dw ", "mbc5_farptr "))]
         labels = incbin_labels(self.root, "gfx/icons/fallback_icons.asm")
         self.fallback = {}
         for name, number in self.species.items():

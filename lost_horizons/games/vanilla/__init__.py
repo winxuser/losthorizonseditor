@@ -1,6 +1,6 @@
-"""Selectable game profile. Shared format code lives in _pokemon_yellow.py."""
+"""Selectable game profile. Implementation lives in adapter.py."""
 
-from ._pokemon_yellow import (
+from .adapter import (
     FEATURES,
     map_colors,
     map_stages,
@@ -8,8 +8,7 @@ from ._pokemon_yellow import (
     pokemon_palette_choices,
     pokemon_palette_entry,
     preview_map_colors,
+    sgb_map_palette,
     sprite_preview_colors,
-    town_map_palette,
     trainer_palette_entry,
-    yellow_fixed_sprite_palette,
 )
