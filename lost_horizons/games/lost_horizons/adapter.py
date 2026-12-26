@@ -13,6 +13,7 @@ from ...map_data import (
     parse_events,
     resize_limits,
 )
+from .map_tables import map_tables, bank_table_width, validate_bank_tables
 from .map_palettes import (
     map_colors, map_stages, map_slot_labels, edit_map_palette_slots,
     palette_documents as map_palette_documents, stage_label,
@@ -533,20 +534,13 @@ def create_map_plan(root, name, constant, width, height, tileset, fill, border, 
         r"^DEF NUM_MAPS EQU const_value\b",
         f"\tmap_const {constant}, {width}, {height}\n\tend_indoor_group {constant}\n"
     )
-    for f, entry, opcode in [
-        ("data/maps/map_header_banks.asm", f"db BANK({name}_h)", "db"),
-        ("data/maps/map_header_pointers.asm", f"dw {name}_h", "dw"),
-        ("data/maps/songs.asm", f"db {music}", "db"),
-        ("data/wild/grass_water.asm", "dw NothingWildMons", "dw")]:
-        path = root / f
-        if f.endswith("songs.asm"):
-            entry = "db " + music
-        # Each supported table uses one directive per map.
-        s = path.read_text()
-        m = re.search(r"(?ms)^\s*table_width\s+[^\n]+\n(.*?)^\s*assert_table_length\s+NUM_MAPS\b", s)
-        if not m or len(re.findall(r"(?m)^\s*" + opcode + r"\s+[^\n]+", m[1])) != len(main):
-            raise ValueError("Map table length does not match constants: " + f)
-        insert(path, r"^[ \t]*assert_table_length[ \t]+NUM_MAPS\b", "\t" + entry + f" ; {constant}\n")
+    tables, bank_opcode = map_tables(root, len(main))
+    for f, entry in [
+        ("data/maps/map_header_banks.asm", f"{bank_opcode} BANK({name}_h)"),
+        ("data/maps/map_header_pointers.asm", f"dw {name}_h"),
+        ("data/maps/songs.asm", f"db {music}"),
+        ("data/wild/grass_water.asm", "dw NothingWildMons")]:
+        changes[root / f] = tables[f].append(entry, constant)
     x, y, label = loc[location]
     insert(
         root / "data/maps/town_map_entries.asm",
@@ -586,8 +580,15 @@ def region2_outdoor_count(root):
     ids = [i for g, i in map_ids(root).values() if g == "MAPGROUP_REGION_2"]
     if ids != list(range(count)):
         raise ValueError("Cannot add outdoor maps after Region 2 interiors without renumbering them.")
-    if count >= 128:
-        raise ValueError("Region 2 roof palette indexing permits at most 128 outdoor maps.")
+    # Older engines doubled the map ID in an eight-bit register. The
+    # upgraded loader carries the full offset into DE, but $ff is LAST_MAP.
+    loader = root / "color/loadpalettes.asm"
+    code = "\n".join(asm_lines(loader)) if loader.is_file() else ""
+    roof = code.partition("LoadTownPalette:")[2]
+    full_offset = re.search(r"(?m)^ld e, c\nld d, 0\nsla e\nrl d\nadd hl, de$", roof)
+    limit = 255 if full_offset else 128
+    if count >= limit:
+        raise ValueError(f"Region 2 roof palette indexing permits at most {limit} outdoor maps.")
     return count
 
 
@@ -680,12 +681,14 @@ def region2_outdoor_plan(
         r"^DEF FIRST_REGION2_INDOOR_MAP EQU const_value\b",
         f"\tmap_const {constant}, {width}, {height}\n"
     )
-    end = r"^[ \t]*assert_table_length[ \t]+NUM_REGION2_MAPS\b"
     outdoor_end = r"^[ \t]*assert_table_length[ \t]+FIRST_REGION2_INDOOR_MAP\b"
-    table("data/maps/map_header_banks.asm", "Region2MapHeaderBanks", "db", f"db BANK({name}_h)")
-    table("data/maps/map_header_pointers.asm", "Region2MapHeaderPointers", "dw", f"dw {name}_h")
-    table("data/maps/songs.asm", "Region2MapSongBanks", "db", "db " + music, end)
-    table("data/wild/grass_water.asm", "Region2WildDataPointers", "dw", "dw NothingWildMons", end)
+    tables, bank_opcode = map_tables(root, 0, count)
+    for f, entry in [
+        ("data/maps/map_header_banks.asm", f"{bank_opcode} BANK({name}_h)"),
+        ("data/maps/map_header_pointers.asm", f"dw {name}_h"),
+        ("data/maps/songs.asm", "db " + music),
+        ("data/wild/grass_water.asm", "dw NothingWildMons")]:
+        changes[root / f] = tables[f].append(entry, constant)
     table("data/maps/sprite_sets.asm", "Region2MapSpriteSets", "db", "db " + sprites, outdoor_end)
     table(
         "data/maps/town_map_entries.asm",
@@ -808,6 +811,7 @@ def delete_map_plan(root, name):
         raise ValueError("Only the final map in its region can be removed without renumbering other maps.")
     if (group == "MAPGROUP_REGION_2") != src["outdoor"]:
         raise ValueError("Unsupported deletion layout.")
+    validate_bank_tables(root)
     changes = {}
 
     def remove(path, pattern):
@@ -825,7 +829,7 @@ def delete_map_plan(root, name):
     mp = root / "maps.asm"
     remove(mp, r'^SECTION "Editor Map ' + n + r'", ROMX[ \t]*\n(?:[ \t]*\n)*INCLUDE "data/maps/headers/' + n + r'\.asm"\nINCLUDE "scripts/' + n + r'\.asm"\nINCLUDE "data/maps/objects/' + n + r'\.asm"\n' + n + r'_Blocks: INCBIN "maps/' + n + r'\.blk"\n')
     for f, opcode in [
-        ("data/maps/map_header_banks.asm", "db"),
+        ("data/maps/map_header_banks.asm", "dw" if bank_table_width(root) == 2 else "db"),
         ("data/maps/map_header_pointers.asm", "dw"),
         ("data/maps/songs.asm", "db"),
         ("data/wild/grass_water.asm", "dw")

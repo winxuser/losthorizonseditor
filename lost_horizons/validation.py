@@ -20,7 +20,8 @@ from .tilesets import TILESET_IDS
 
 def validate_project(root, profile):
     """Read-only checks of literal source structures; not an RGBDS assembler."""
-    features = get_game(profile).FEATURES
+    game = get_game(profile)
+    features = game.FEATURES
     issues = []
     maps = {}
     by_constant = {}
@@ -35,6 +36,12 @@ def validate_project(root, profile):
         dims = {m[1]: (int(m[2]), int(m[3])) for l in asm_lines(root / "constants/map_constants.asm") if (m := re.match(r"map_const\s+(\w+)\s*,\s*(\d+)\s*,\s*(\d+)\b", l))}
     except(OSError, ValueError) as exc:
         return [("Error", "Map constants", str(exc))], 0
+    bank_check = getattr(game, "validate_bank_tables", None)
+    if bank_check:
+        try:
+            bank_check(root)
+        except (OSError, ValueError) as exc:
+            add("Error", "Map bank tables", str(exc))
     try:
         capacity, padding = resize_limits(root)
     except(OSError, ValueError):

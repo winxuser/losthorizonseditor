@@ -35,6 +35,7 @@ from .adapter import (
     region2_outdoor_count,
     region2_outdoor_plan,
     sprite_preview_colors,
+    validate_bank_tables,
 )
 
 
