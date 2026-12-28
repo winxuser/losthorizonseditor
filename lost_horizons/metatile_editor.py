@@ -172,7 +172,7 @@ class App:
         st.bind("<<ComboboxSelected>>", lambda e: self.refresh_palette())
         self.weather_frame = ttk.Frame(right)
         ttk.Label(self.weather_frame, text="Weather tint preview").pack(anchor="w")
-        self.weather_combo = ttk.Combobox(self.weather_frame, textvariable=self.weather, state="readonly")
+        self.weather_combo = ttk.Combobox(self.weather_frame, textvariable=self.weather, state="readonly", width=22)
         self.weather_combo.pack(fill="x")
         self.weather_combo.bind("<<ComboboxSelected>>", lambda e: self.refresh_palette())
         self.roof_label = ttk.Label(right, text="Map roof preview")
@@ -444,7 +444,7 @@ class App:
             self.root, self.loaded, stage, map_name, self.sgb_entries
         )
         if weather != "Clear" and hasattr(self.game, "weather_colors"):
-            colors, note = self.game.weather_colors(self.root, self.loaded, colors, weather)
+            colors, note = self.game.weather_colors(self.root, self.loaded, colors, weather, map_name=map_name)
             if note:
                 source += " | " + note
         return colors, source

@@ -42,6 +42,12 @@ def validate_project(root, profile):
             bank_check(root)
         except (OSError, ValueError) as exc:
             add("Error", "Map bank tables", str(exc))
+    weather_check = getattr(game, "validate_weather_sources", None)
+    if weather_check:
+        try:
+            weather_check(root)
+        except (OSError, ValueError) as exc:
+            add("Error", "Weather source tables", str(exc))
     try:
         capacity, padding = resize_limits(root)
     except(OSError, ValueError):

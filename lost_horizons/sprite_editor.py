@@ -1044,13 +1044,22 @@ class SpriteEditor:
             except (OSError, ValueError, KeyError, IndexError, StopIteration):
                 return DMG, "Sprite palette unavailable; grayscale fallback"
 
-        def context_map(root, name, entry, profile, stage, weather="Clear"):
-            return warp_preview(root, name, entry, profile, stage, context_preview=True, weather=weather)
+        def context_map(root, name, entry, profile, stage, **weather_options):
+            return warp_preview(root, name, entry, profile, stage, context_preview=True, **weather_options)
 
         weather_choices = []
+        weather_steps = 0
+        weather_note = None
         if reader := getattr(game, "weather_choices", None):
             try:
                 weather_choices = reader(root)
+                if weather_choices and (steps_reader := getattr(game, "weather_transition_steps", None)):
+                    weather_steps = steps_reader(root)
+                if getattr(game, "resolve_weather", None):
+                    def weather_note(map_name, entry, **options):
+                        # The renderer already applied the tint. Read its label
+                        # separately without processing any palette entries.
+                        return game.weather_colors(root, entry[3], [], map_name=map_name, **options)[1]
             except (OSError, ValueError) as exc:
                 messagebox.showwarning("Weather source", str(exc), parent=self.w)
 
@@ -1058,7 +1067,8 @@ class SpriteEditor:
             root, getattr(game, "context_catalog", map_catalog),
             getattr(game, "context_map", context_map), detect_profile, read_sprite,
             walking_frames, getattr(game, "gbc_overworld_choices", None), parent=self.w,
-            stages=stages, sample=sample, sprite_palette=sprite_palette, weather_choices=weather_choices
+            stages=stages, sample=sample, sprite_palette=sprite_palette, weather_choices=weather_choices,
+            weather_steps=weather_steps, weather_note=weather_note
         )
 
     def close(self):

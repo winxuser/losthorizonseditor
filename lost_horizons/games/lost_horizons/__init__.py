@@ -50,5 +50,6 @@ def open_project_editor(name, window, root):
 
 from .map_palettes import map_palette_document
 
-from .weather import weather_choices, weather_colors
+from .weather import (weather_choices, weather_colors, weather_transition_steps,
+                      resolve_weather, validate_weather_sources)
 from .tile_graphics import read_tileset_bank, tile_source

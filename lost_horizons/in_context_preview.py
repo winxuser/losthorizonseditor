@@ -77,7 +77,8 @@ def compose_view(map_image, frame, palette, origin, zoom):
 
 def open_preview(root, map_catalog, warp_preview, detect_profile, read_sprite,
                  walking_frames, gbc_overworld_choices, *, parent=None,
-                 stages=None, sample=None, sprite_palette=None, weather_choices=None):
+                 stages=None, sample=None, sprite_palette=None, weather_choices=None,
+                 weather_steps=0, weather_note=None):
     profile = detect_profile(root)
     catalog = map_catalog(root)
     if not catalog:
@@ -115,6 +116,8 @@ def open_preview(root, map_catalog, warp_preview, detect_profile, read_sprite,
     name = tk.StringVar(win, value=map_name)
     stage = tk.StringVar(win, value=(stages or ["Day"])[0])
     weather = tk.StringVar(win, value="Clear")
+    weather_from = tk.StringVar(win, value="Clear")
+    weather_step = tk.IntVar(win, value=weather_steps)
     zoom = tk.IntVar(win, value=DEFAULT_ZOOM)
     direction = tk.StringVar(win, value="Down")
     moving = tk.BooleanVar(win, value=True)
@@ -142,6 +145,13 @@ def open_preview(root, map_catalog, warp_preview, detect_profile, read_sprite,
         ttk.Label(controls, text="Weather tint").grid(row=8, column=0, sticky="w")
         ttk.Combobox(controls, textvariable=weather, values=weather_choices,
                      state="readonly").grid(row=8, column=1, sticky="ew")
+    if weather_choices and weather_steps:
+        ttk.Label(controls, text="Weather from").grid(row=9, column=0, sticky="w")
+        ttk.Combobox(controls, textvariable=weather_from, values=weather_choices,
+                     state="readonly").grid(row=9, column=1, sticky="ew")
+        ttk.Label(controls, text="Transition step").grid(row=10, column=0, sticky="w")
+        ttk.Combobox(controls, textvariable=weather_step, values=list(range(weather_steps + 1)),
+                     state="readonly").grid(row=10, column=1, sticky="ew")
     location_row = ttk.Frame(controls)
     location_row.grid(row=4, columnspan=2, sticky="w", pady=(5, 0))
     ttk.Label(location_row, text="Location").pack(side="left")
@@ -176,12 +186,18 @@ def open_preview(root, map_catalog, warp_preview, detect_profile, read_sprite,
         try:
             entry = catalog[selected]
             kwargs = {"weather": weather.get()} if weather_choices else {}
+            if weather_choices and weather_steps:
+                kwargs.update(weather_from=weather_from.get(), weather_step=weather_step.get())
             map_image = warp_preview(root, selected, entry, profile, stage.get(), **kwargs)
+            notes = []
             if sprite_palette:
                 palette, note = sprite_palette(path, selected, entry, stage.get())
-                status.set(note)
+                notes.append(note)
             elif profile == "gbc" and gbc_overworld_choices is not None:
                 palette = gbc_overworld_choices(root).get("SPR_PAL_ORANGE", palette)
+            if weather_note and weather_choices:
+                notes.append(weather_note(selected, entry, **kwargs))
+            status.set(" | ".join(note for note in notes if note))
             draw()
         except (OSError, ValueError, KeyError, IndexError) as exc:
             map_image = None
@@ -279,6 +295,9 @@ def open_preview(root, map_catalog, warp_preview, detect_profile, read_sprite,
     map_box.bind("<<ComboboxSelected>>", change_map)
     stage.trace_add("write", reload_map)
     weather.trace_add("write", reload_map)
+    if weather_choices and weather_steps:
+        weather_from.trace_add("write", reload_map)
+        weather_step.trace_add("write", reload_map)
     direction.trace_add("write", change_direction)
     zoom.trace_add("write", draw)
     moving.trace_add("write", draw)

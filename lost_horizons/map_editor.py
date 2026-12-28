@@ -101,7 +101,7 @@ class MapEditor:
         if choices:
             ttk.Label(preview, text="Weather tint").pack(side="left", padx=4)
             weather_box = ttk.Combobox(preview, textvariable=self.weather, values=choices,
-                                       state="readonly", width=15)
+                                       state="readonly", width=23)
             weather_box.pack(side="left", padx=4)
             weather_box.bind("<<ComboboxSelected>>", lambda e: self.refresh_palette())
         if hasattr(app.game, "edit_map_palette_slots"):
