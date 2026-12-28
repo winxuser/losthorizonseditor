@@ -47,6 +47,7 @@ class App:
         self.name = tk.StringVar()
         self.map_preview = tk.StringVar(value="Base tileset")
         self.stage = tk.StringVar(value="Day")
+        self.weather = tk.StringVar(value="Clear")
         self.pal = tk.IntVar()
         self.flags = [tk.BooleanVar() for _ in range(3)]
         self.mode = tk.StringVar(value="Paint")
@@ -169,7 +170,13 @@ class App:
         )
         st.pack(fill="x", pady=5)
         st.bind("<<ComboboxSelected>>", lambda e: self.refresh_palette())
-        ttk.Label(right, text="Map roof preview").pack(anchor="w")
+        self.weather_frame = ttk.Frame(right)
+        ttk.Label(self.weather_frame, text="Weather tint preview").pack(anchor="w")
+        self.weather_combo = ttk.Combobox(self.weather_frame, textvariable=self.weather, state="readonly")
+        self.weather_combo.pack(fill="x")
+        self.weather_combo.bind("<<ComboboxSelected>>", lambda e: self.refresh_palette())
+        self.roof_label = ttk.Label(right, text="Map roof preview")
+        self.roof_label.pack(anchor="w")
         self.preview_combo = ttk.Combobox(right, textvariable=self.map_preview, state="readonly")
         self.preview_combo.pack(fill="x", pady=3)
         self.preview_combo.bind("<<ComboboxSelected>>", lambda e: self.refresh_palette())
@@ -226,6 +233,12 @@ class App:
             self.slot_button.pack(fill="x", after=self.rgb_button)
         self.stage_combo["values"] = self.stage_choices()
         self.stage.set(self.stage_choices()[0])
+        self.weather_frame.pack_forget()
+        self.weather.set("Clear")
+        choices = self.weather_options()
+        if choices:
+            self.weather_combo["values"] = choices
+            self.weather_frame.pack(fill="x", pady=3, before=self.roof_label)
         self.bank = 0
         self.tile = 0
         self.pal.set(0)
@@ -388,8 +401,7 @@ class App:
         if not self.doc:
             return
         try:
-            paths = [self.root / "gfx/tilesets" / (self.loaded + s + ".png") for s in ("", "_bank1")]
-            self.tiles = [source_tiles(p) if p.exists() else [] for p in paths]
+            self.tiles = [self.read_graphics_bank(bank) for bank in range(2)]
             if not self.game.FEATURES.tile_attributes:
                 self.tiles[1] = []
             try:
@@ -411,17 +423,37 @@ class App:
     def stage_choices(self):
         return self.game.map_stages(self.root, self.sgb_entries)
 
-    def preview_colors(self, stage, map_name=None):
+    def weather_options(self):
+        reader = getattr(self.game, "weather_choices", None)
+        if reader:
+            try:
+                return reader(self.root)
+            except (OSError, ValueError) as exc:
+                self.status.set("Weather source: " + str(exc))
+        return []
+
+    def read_graphics_bank(self, bank):
+        reader = getattr(self.game, "read_tileset_bank", None)
+        if reader:
+            return reader(self.root, self.loaded, bank)
+        path = self.root / "gfx/tilesets" / (self.loaded + ("_bank1" if bank else "") + ".png")
+        return source_tiles(path) if path.is_file() else []
+
+    def preview_colors(self, stage, map_name=None, weather="Clear"):
         colors, source, self.legacy_attrs, self.legacy_ok = self.game.preview_map_colors(
             self.root, self.loaded, stage, map_name, self.sgb_entries
         )
+        if weather != "Clear" and hasattr(self.game, "weather_colors"):
+            colors, note = self.game.weather_colors(self.root, self.loaded, colors, weather)
+            if note:
+                source += " | " + note
         return colors, source
 
     def refresh_palette(self):
         if not self.doc:
             return
         try:
-            self.colors, self.source = self.preview_colors(self.stage.get(), None if self.map_preview.get() == "Base tileset" else self.map_preview.get())
+            self.colors, self.source = self.preview_colors(self.stage.get(), None if self.map_preview.get() == "Base tileset" else self.map_preview.get(), self.weather.get())
         except Exception as e:
             self.colors = [[tuple(bytes.fromhex(c)) for c in p.split()] for p in DEFAULT]
             self.source = "Illustrative palettes: " + str(e)
@@ -1273,7 +1305,12 @@ class App:
             im.load()
             if im.size != (128, 48) or not im.convert("RGB").getcolors(4):
                 raise ValueError("Use a 128 × 48 PNG with at most four colours.")
-            if not messagebox.askyesno("Import graphics", f"Replace {target.name}? A backup will be created."):
+            note = ""
+            if resolver := getattr(self.game, "tile_source", None):
+                shared, _ = resolver(self.root, self.loaded, b, 3)
+                if shared != target:
+                    note = "\nTile $03 still uses the shared flower frame."
+            if not messagebox.askyesno("Import graphics", f"Replace {target.name}? A backup will be created." + note):
                 return
             originals = {p: p.read_bytes() if p.exists() else None for p in (target,)}
             stamp = str(time.time_ns())
@@ -1310,12 +1347,20 @@ class TilesetEditor(App):
             return
         bank, tile = self.bank, self.tile
         path = self.root / "gfx/tilesets" / (self.loaded + ("_bank1" if bank else "") + ".png")
+        source_tile = tile
         try:
+            if resolver := getattr(self.game, "tile_source", None):
+                path, source_tile = resolver(self.root, self.loaded, bank, tile)
+            if source_tile != tile and not messagebox.askyesno(
+                "Shared flower graphics", "This tile uses the shared flower frame. Edit it for every tileset that uses it?",
+                parent=self.w
+            ):
+                return
             if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()):
                 raise ValueError("Unsafe graphics source path.")
             raw = path.read_bytes()
             width, height, original = read_sprite(raw)
-            if not 0 <= tile < min(96, width * height // 64):
+            if not 0 <= source_tile < min(96, width * height // 64):
                 raise ValueError("Select a tile that exists in the source PNG.")
         except (OSError, ValueError) as exc:
             messagebox.showerror("Tile graphics", str(exc), parent=self.w)
@@ -1325,7 +1370,7 @@ class TilesetEditor(App):
         win.transient(self.w)
         pixels = bytearray(original)
         columns = width // 8
-        x0, y0 = tile % columns * 8, tile // columns * 8
+        x0, y0 = source_tile % columns * 8, source_tile // columns * 8
         offsets = [(y0 + y) * width + x0 + x for y in range(8) for x in range(8)]
         old_tiles = self.tiles[bank][:]
         undo, redo = [], []
@@ -1431,7 +1476,7 @@ class TilesetEditor(App):
             try:
                 if pixels != original:
                     write_resize({path: (raw, sprite_png(width, height, pixels))})
-                self.tiles[bank] = source_tiles(path)
+                self.tiles[bank] = self.read_graphics_bank(bank)
                 self.redraw()
                 win.destroy()
             except (OSError, ValueError) as exc:

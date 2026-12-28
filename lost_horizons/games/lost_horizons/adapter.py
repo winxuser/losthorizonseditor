@@ -16,7 +16,7 @@ from ...map_data import (
 from .map_tables import map_tables, bank_table_width, validate_bank_tables
 from .map_palettes import (
     map_colors, map_stages, map_slot_labels, edit_map_palette_slots,
-    palette_documents as map_palette_documents, stage_label,
+    palette_documents as map_palette_documents, stage_label, tileset_constant,
 )
 from ...palette_data import RGBPaletteSource, gbc_preview_candidates
 from ...profiles import grouped_map_engine, implicit_connection_flags, require_map_creation
@@ -78,7 +78,7 @@ def lh_picture_index(root):
         if empty_label:
             aliases.append(empty_label[1])
             continue
-        match = re.fullmatch(r'(\w+)::?\s+INCBIN\s+"([^"]+\.pic)"', code, re.I)
+        match = re.fullmatch(r'(\w+)::?\s+INCBIN\s+"([^"]+\.pic)"(?:\s*,\s*[^,]+(?:,\s*[^,]+)?)?', code, re.I)
         if match and not re.search(r"\bunused\b", comment, re.I):
             for label in aliases + [match[1]]:
                 result[label] = root / Path(match[2]).with_suffix(".png")
@@ -463,16 +463,30 @@ def sprite_preview_colors(root, path, map_name, tileset, stage, entries, *,
     if selected and overworld_edits:
         symbol = next(iter(overworld_edits.values()))
     context = "Normal"
-    if "pokecenter" in map_name.lower():
-        context = "Pokémon Center"
-    elif tileset == "cavern" or stage.lower() in ("nite", "night"):
+    constant = tileset_constant(root, tileset, map_name)
+    # Weather and time-of-day tint BG palettes only. The OBJ loader has
+    # separate palettes for caverns, Centers, and Nihon's Plateau lobby.
+    if constant == "CAVERN":
         context = "Cavern / Night"
+    elif constant == "POKECENTER":
+        context = "Pokémon Center"
+    else:
+        header = root / "data/maps/headers" / (map_name + ".asm")
+        if header.is_file() and any(re.match(
+            r"map_header\s+\w+\s*,\s*INDIGO_PLATEAU_LOBBY\s*,", line
+        ) for line in asm_lines(header)):
+            if map_ids(root).get("INDIGO_PLATEAU_LOBBY", (None,))[0] == "MAPGROUP_NIHON":
+                context = "Pokémon Center"
+    random_palette = symbol == "SPR_PAL_RANDOM"
+    if random_palette:
+        # Runtime chooses one of the first four palettes per sprite.
+        symbol = "SPR_PAL_ORANGE"
     key = context, symbols[symbol]
     values = overworld_colors.get(key) if selected else None
     if values is None:
         values = rows[key][3]
     colors = [tuple(v * 255 // 31 for v in values[i:i+3]) for i in range(0, 12, 3)]
-    return colors, f"{symbol} | {context}"
+    return colors, f"{symbol} | {context}" + (" (random assignment sample)" if random_palette else "")
 
 
 palette_documents = lh_palette_documents

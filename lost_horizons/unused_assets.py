@@ -203,7 +203,7 @@ def protected_source_ids(root, names):
                 any(kind in path.stem for kind in ("collision", "warp", "door")) and line.startswith("db ")
             ):
                 tiles.update(literal_ids(line))
-    for folder in ("home", "engine"):
+    for folder in ("home", "engine", "color"):
         for path in (root / folder).rglob("*.asm"):
             if "tile" in path.stem.lower() and "anim" in path.stem.lower():
                 tiles.update(literal_ids("\n".join(asm_lines(path))))

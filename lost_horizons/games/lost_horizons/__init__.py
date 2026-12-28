@@ -49,3 +49,6 @@ def open_project_editor(name, window, root):
         return PartyIconEditor(window, root)
 
 from .map_palettes import map_palette_document
+
+from .weather import weather_choices, weather_colors
+from .tile_graphics import read_tileset_bank, tile_source

@@ -1044,14 +1044,21 @@ class SpriteEditor:
             except (OSError, ValueError, KeyError, IndexError, StopIteration):
                 return DMG, "Sprite palette unavailable; grayscale fallback"
 
-        def context_map(root, name, entry, profile, stage):
-            return warp_preview(root, name, entry, profile, stage, context_preview=True)
+        def context_map(root, name, entry, profile, stage, weather="Clear"):
+            return warp_preview(root, name, entry, profile, stage, context_preview=True, weather=weather)
+
+        weather_choices = []
+        if reader := getattr(game, "weather_choices", None):
+            try:
+                weather_choices = reader(root)
+            except (OSError, ValueError) as exc:
+                messagebox.showwarning("Weather source", str(exc), parent=self.w)
 
         in_context_preview.open_preview(
             root, getattr(game, "context_catalog", map_catalog),
             getattr(game, "context_map", context_map), detect_profile, read_sprite,
             walking_frames, getattr(game, "gbc_overworld_choices", None), parent=self.w,
-            stages=stages, sample=sample, sprite_palette=sprite_palette
+            stages=stages, sample=sample, sprite_palette=sprite_palette, weather_choices=weather_choices
         )
 
     def close(self):

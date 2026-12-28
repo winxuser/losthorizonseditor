@@ -77,7 +77,7 @@ def compose_view(map_image, frame, palette, origin, zoom):
 
 def open_preview(root, map_catalog, warp_preview, detect_profile, read_sprite,
                  walking_frames, gbc_overworld_choices, *, parent=None,
-                 stages=None, sample=None, sprite_palette=None):
+                 stages=None, sample=None, sprite_palette=None, weather_choices=None):
     profile = detect_profile(root)
     catalog = map_catalog(root)
     if not catalog:
@@ -114,6 +114,7 @@ def open_preview(root, map_catalog, warp_preview, detect_profile, read_sprite,
     map_name, offset_x, offset_y = locations[0]
     name = tk.StringVar(win, value=map_name)
     stage = tk.StringVar(win, value=(stages or ["Day"])[0])
+    weather = tk.StringVar(win, value="Clear")
     zoom = tk.IntVar(win, value=DEFAULT_ZOOM)
     direction = tk.StringVar(win, value="Down")
     moving = tk.BooleanVar(win, value=True)
@@ -137,6 +138,10 @@ def open_preview(root, map_catalog, warp_preview, detect_profile, read_sprite,
         ttk.Combobox(controls, textvariable=variable, values=choices,
                      state="readonly").grid(row=row, column=1, sticky="ew")
 
+    if weather_choices:
+        ttk.Label(controls, text="Weather tint").grid(row=8, column=0, sticky="w")
+        ttk.Combobox(controls, textvariable=weather, values=weather_choices,
+                     state="readonly").grid(row=8, column=1, sticky="ew")
     location_row = ttk.Frame(controls)
     location_row.grid(row=4, columnspan=2, sticky="w", pady=(5, 0))
     ttk.Label(location_row, text="Location").pack(side="left")
@@ -170,7 +175,8 @@ def open_preview(root, map_catalog, warp_preview, detect_profile, read_sprite,
         selected = name.get()
         try:
             entry = catalog[selected]
-            map_image = warp_preview(root, selected, entry, profile, stage.get())
+            kwargs = {"weather": weather.get()} if weather_choices else {}
+            map_image = warp_preview(root, selected, entry, profile, stage.get(), **kwargs)
             if sprite_palette:
                 palette, note = sprite_palette(path, selected, entry, stage.get())
                 status.set(note)
@@ -272,6 +278,7 @@ def open_preview(root, map_catalog, warp_preview, detect_profile, read_sprite,
 
     map_box.bind("<<ComboboxSelected>>", change_map)
     stage.trace_add("write", reload_map)
+    weather.trace_add("write", reload_map)
     direction.trace_add("write", change_direction)
     zoom.trace_add("write", draw)
     moving.trace_add("write", draw)

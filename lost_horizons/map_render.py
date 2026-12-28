@@ -8,16 +8,24 @@ from .profiles import get_game
 from .tilesets import Doc
 
 
-def warp_preview(root, name, entry, profile, stage, *, context_preview=False):
+def warp_preview(root, name, entry, profile, stage, *, context_preview=False, weather="Clear"):
     path, w, h, ts = entry
     base = root / "gfx/blocksets" / ts
     game = get_game(profile)
     doc = Doc(tuple(base.with_suffix(ext) for ext in game.FEATURES.blockset_extensions))
-    tiles = [source_tiles(p) if p.exists() else [] for p in [root / "gfx/tilesets" / (ts + ".png"), root / "gfx/tilesets" / (ts + "_bank1.png")]]
+    reader = getattr(game, "read_tileset_bank", None)
+    if reader:
+        tiles = [reader(root, ts, bank) for bank in range(2)]
+    else:
+        paths = [root / "gfx/tilesets" / (ts + suffix + ".png")
+                 for suffix in ("", "_bank1")]
+        tiles = [source_tiles(p) if p.exists() else [] for p in paths]
     colors = [DMG] * 8
     attrs = []
     try:
         colors, _ = game.map_colors(root, ts, stage, name, context_preview=context_preview)
+        if weather != "Clear" and hasattr(game, "weather_colors"):
+            colors, _ = game.weather_colors(root, ts, colors, weather)
         if game.FEATURES.shared_tile_palettes:
             attrs = game.legacy_tile_palettes(root, ts)
     except (OSError, ValueError, KeyError, IndexError) as exc:

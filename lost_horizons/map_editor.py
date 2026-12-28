@@ -86,6 +86,7 @@ class MapEditor:
         ).pack(side="left", padx=4)
         ttk.Button(preview, text="Delete map", command=self.delete_map_dialog).pack(side="left", padx=4)
         self.stage = tk.StringVar(value=app.stage.get())
+        self.weather = tk.StringVar(value=app.weather.get())
         ttk.Label(preview, text="Time of day").pack(side="left", padx=4)
         st = ttk.Combobox(
             preview,
@@ -96,10 +97,20 @@ class MapEditor:
         )
         st.pack(side="left", padx=4)
         st.bind("<<ComboboxSelected>>", lambda e: self.refresh_palette())
+        choices = app.weather_options()
+        if choices:
+            ttk.Label(preview, text="Weather tint").pack(side="left", padx=4)
+            weather_box = ttk.Combobox(preview, textvariable=self.weather, values=choices,
+                                       state="readonly", width=15)
+            weather_box.pack(side="left", padx=4)
+            weather_box.bind("<<ComboboxSelected>>", lambda e: self.refresh_palette())
         if hasattr(app.game, "edit_map_palette_slots"):
             ttk.Button(preview, text="Palette slots…", command=self.edit_palette_slots).pack(side="left", padx=4)
         self.palette_info = tk.StringVar()
-        ttk.Label(preview, textvariable=self.palette_info).pack(side="left", padx=4)
+        if choices:
+            ttk.Label(self.win, textvariable=self.palette_info).pack(anchor="w", padx=4)
+        else:
+            ttk.Label(preview, textvariable=self.palette_info).pack(side="left", padx=4)
         tools = ttk.Frame(self.win)
         tools.pack(fill="x", pady=5)
         for title in ("Paint", "Select", "Paste", "Events"):
@@ -426,7 +437,7 @@ class MapEditor:
             label.configure(text=name)
             c.delete("all")
             try:
-                im = warp_preview(root, name, catalog[name], self.app.profile, self.stage.get())
+                im = warp_preview(root, name, catalog[name], self.app.profile, self.stage.get(), weather=self.weather.get())
                 st = 16 if max(im.size) <= 640 else 8
                 steps[i] = st
                 im = im.resize((im.width * st // 16, im.height * st // 16), Image.Resampling.NEAREST)
@@ -1158,7 +1169,7 @@ class MapEditor:
 
     def load_palette(self):
         try:
-            self.colors, source = self.app.preview_colors(self.stage.get(), self.loaded)
+            self.colors, source = self.app.preview_colors(self.stage.get(), self.loaded, self.weather.get())
         except Exception as e:
             self.colors = self.app.colors
             source = "Fallback: " + str(e)
