@@ -30,9 +30,10 @@ def event_rows(source, entry, raw):
     # Prototype argument lists differ; only literal coordinates are editable.
     result = []
     for i, line in enumerate(raw.decode().splitlines()):
-        m = re.match(r"^\s*(warp_event|bg_event|object_event)\s+(\d+)\s*,\s*(\d+)\s*,\s*([^;]+)", line)
+        m = re.match(r"^\s*(warp_event|bg_event|object_event)\s+(\$[0-9a-fA-F]+|\d+)\s*,\s*(\$[0-9a-fA-F]+|\d+)\s*,\s*([^;]+)", line)
         if m:
-            result.append((i,m[1],len(result)+1,(m[2],m[3],m[4].strip()),int(m[2]),int(m[3])))
+            result.append((i,m[1],len(result)+1,(m[2],m[3],m[4].strip()),
+                           *(int(v[1:],16) if v.startswith("$") else int(v) for v in m.groups()[1:3])))
     return result
 
 
@@ -51,11 +52,41 @@ def event_edit_plan(source, entry, raw, line, args):
         if not 0<=x<entry.width*2 or not 0<=y<entry.height*2:
             raise ValueError("Event outside map.")
         lines = raw.decode().splitlines(keepends=True)
-        lines[line] = re.sub(r"^(\s*(?:warp_event|bg_event|object_event)\s+)\d+(\s*,\s*)\d+",
+        lines[line] = re.sub(r"^(\s*(?:warp_event|bg_event|object_event)\s+)(?:\$[0-9a-fA-F]+|\d+)(\s*,\s*)(?:\$[0-9a-fA-F]+|\d+)(?=\s*,)",
                              lambda m:m[1]+str(x)+m[2]+str(y),lines[line],count=1)
         new = "".join(lines).encode()
     return {entry.events:(raw,new)} if raw!=new else {}
 
+
+
+def move_event_plan(source,entry,raw,index,position):
+    """Change coordinate spans only; never renumber events or alter their arguments."""
+    if re.search(rb"(?mi)^\s*(?:IF|ELIF|ELSE|ENDC|INCLUDE|REPT|ENDR)\b",raw):
+        raise ValueError("Conditional or included events need manual source editing.")
+    rows=event_rows(source,entry,raw)
+    literal_count=len(re.findall(rb"(?m)^\s*(?:warp_event|bg_event|object_event)\b",raw))
+    if len(rows)!=literal_count or not 0<=index<len(rows):
+        raise ValueError("Not all event rows are recognised.")
+    x,y=position
+    if not (0<=x<entry.width*2 and 0<=y<entry.height*2):
+        raise ValueError("Destination is outside the map.")
+    if isinstance(source,RetailMapSource) and (x>251 or y>251):
+        raise ValueError("Destination exceeds the retail event-coordinate limit.")
+    if rows[index][4:]==position:
+        return {}
+    if any(row[4:]==position for i,row in enumerate(rows) if i!=index):
+        raise ValueError("That event tile is already occupied.")
+    lines=raw.splitlines(keepends=True)
+    line=rows[index][0]
+    pattern=rb"^([ \t]*(?:warp_event|bg_event|object_event)[ \t]+)(?:\$[0-9a-fA-F]+|\d+)([ \t]*,[ \t]*)(?:\$[0-9a-fA-F]+|\d+)(?=[ \t]*,)"
+    lines[line],count=re.subn(pattern,lambda m:m[1]+str(x).encode()+m[2]+str(y).encode(),lines[line],count=1)
+    if count!=1:
+        raise ValueError("Could not identify literal event coordinates.")
+    updated=b"".join(lines)
+    after=event_rows(source,entry,updated)
+    if len(after)!=len(rows) or after[index][4:]!=position or after[index][3][2:]!=rows[index][3][2:]:
+        raise ValueError("Relocation changed the event table unexpectedly.")
+    return {entry.events:(raw,updated)}
 
 def safe_choices(source,entry,row):
     _,kind,_,args,_,_ = row

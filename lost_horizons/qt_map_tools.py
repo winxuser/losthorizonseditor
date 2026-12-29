@@ -1,5 +1,5 @@
 """Native map dialogs and confirmed structural edits."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor,QPainter,QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
@@ -90,6 +90,7 @@ class MapTools:
         add("Add event…",self.add_event_dialog,self.retail)
         add("Link warps…",self.link_warps_dialog,self.retail)
         add("Connections…",self.connections_dialog,self.retail)
+        add("World connections…",self.world_connections_dialog,self.retail,needs_map=False)
         add("Resize map…",self.resize_dialog,self.retail)
         add("Replace blocks…",self.replace_blocks_dialog)
         add("Validate project…",self.validate_project,needs_map=False)
@@ -329,6 +330,18 @@ class MapTools:
                 self.commit_plan("Link warps",changes,f"{e.name} warp {a} ↔ {target.currentText()} warp {b}")
         self.guarded(run)
 
+    def world_connections_dialog(self):
+        if not self.retail or not self.source.entries:
+            return
+        from .qt_world_connections import WorldDialog
+        def run():
+            dialog=WorldDialog(self)
+            if dialog.exec() and dialog.chosen in self.source.entries:
+                page=self.open_map(dialog.chosen)
+                if dialog.edit and page and page.doc.entry.name==dialog.chosen:
+                    self.connections_dialog()
+        self.guarded(run)
+
     def connections_dialog(self):
         if not self.retail or not self.prepare_source_edit():
             return
@@ -508,15 +521,41 @@ class MapTools:
             fields=[d.choice(f"BG {i}",options,options[n]) for i,n in enumerate(slots.ids)]
             preview=QLabel()
             preview.setWordWrap(True)
-            d.form.addRow("Preview",preview)
+            d.form.addRow("Palette colours",preview)
+            map_preview=MapPreview()
+            map_preview.setMinimumSize(300,220)
+            d.form.addRow("Current map",map_preview)
+            sample=QLabel()
+            sample.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            d.form.addRow("Selected block",sample)
+            d.resize(720,780)
             def update():
+                button=d.buttons.button(QDialogButtonBox.StandardButton.Ok)
+                button.setEnabled(False)
                 try:
+                    from .qt_map_workspace import pixmap
                     colors,description=resolve_colors(library,slots,page.stage.currentText(),e.name,[w.currentIndex() for w in fields])
                     preview.setText(description+"<br>"+"".join("".join(f'<span style="background-color:#{r:02x}{g:02x}{b:02x};">　　</span>' for r,g,b in p)+"<br>" for p in colors))
+                    images,note=self.source.blocks(e,page.stage.currentText(),page.weather.currentText(),
+                                                    palette_override=(colors,description))
+                    blocks=[pixmap(image) for image in images]
+                    map_preview.set_map(e,bytes(page.doc.data),blocks)
+                    sample.setPixmap(blocks[page.doc.brush].scaled(96,96))
+                    map_preview.setToolTip(note)
+                    button.setEnabled(True)
                 except ERRORS as exc:
                     preview.setText(str(exc))
+                    sample.clear()
+                    map_preview.clear(str(exc))
+            timer=QTimer(d)
+            timer.setSingleShot(True)
+            timer.setInterval(80)
+            timer.timeout.connect(update)
+            def schedule(*_):
+                d.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
+                timer.start()
             for w in fields:
-                w.currentIndexChanged.connect(update)
+                w.currentIndexChanged.connect(schedule)
             update()
             if d.run():
                 self.commit_plan("Save palette slots",{slots.path:(slots.raw,slots.replacement([w.currentIndex() for w in fields]))},

@@ -2,7 +2,7 @@
 from collections import Counter
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QImage, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDockWidget, QGraphicsItem, QGraphicsScene,
     QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from .map_workspace_data import MapDocument, RetailMapSource, literal_events, save_documents
 from .qt_map_tools import MapTools, MapForm
 from .qt_map_previews import MiniMap
-from .map_workspace_tools import warp_destination
+from .map_workspace_tools import warp_destination, move_event_plan
 from .tilesets import Collision, walk_edge
 
 
@@ -56,7 +56,10 @@ class MapItem(QGraphicsItem):
                         for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
                             result=walk_edge(page.doc.data,e.width,e.height,tiles,allowed,x*4+tx,y*4+ty,dx,dy)
                             painter.setPen(QPen(QColor("#aaa" if result is None else "#2be879" if result else "#ff5252"),1.5))
-                            painter.drawLine(cx+dx*2,cy+dy*2,cx+dx*7,cy+dy*7)
+                            ex,ey=cx+dx*7,cy+dy*7
+                            painter.drawLine(cx+dx*2,cy+dy*2,ex,ey)
+                            painter.drawLine(ex,ey,ex-dx*3-dy*2,ey-dy*3+dx*2)
+                            painter.drawLine(ex,ey,ex-dx*3+dy*2,ey-dy*3-dx*2)
                 if page.layers["Grid"].isChecked():
                     painter.setPen(QPen(QColor(0,0,0,90), 0))
                     painter.drawRect(x*32, y*32, 32, 32)
@@ -147,7 +150,7 @@ class MapView(QGraphicsView):
             if p.mode.currentText()=="Paste":
                 p.paste_requested.emit(x,y)
                 return
-            if p.mode.currentText()=="Events":
+            if p.mode.currentText() in ("Events","Move event"):
                 p.event_requested.emit(self.cell(event,16))
                 return
             if p.mode.currentText()=="Fill":
@@ -264,7 +267,10 @@ class MapPage(QWidget):
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
         self.mode = QComboBox()
-        self.mode.addItems(["Paint","Fill","Select","Paste","Events","Pan"])
+        modes=["Paint","Fill","Select","Paste","Events"]
+        if isinstance(doc.source,RetailMapSource) or getattr(doc.source,"profile",None)=="spaceworld_97":
+            modes.append("Move event")
+        self.mode.addItems([*modes,"Pan"])
         self.zoom = QComboBox()
         self.zoom.addItems(["50%","100%","150%","200%","300%","400%"])
         self.zoom.setCurrentText("200%")
@@ -331,6 +337,7 @@ class MapPage(QWidget):
     def load_metadata(self):
         self.focus_event=None
         self.events,self.event_note=literal_events(self.doc.entry.events)
+        self.event_snapshot=self.doc.entry.events.read_bytes() if self.doc.entry.events.is_file() else None
         self.details,self.connections=self.doc.source.metadata(self.doc.entry)
 
     def set_zoom(self,value):
@@ -344,6 +351,10 @@ class MapPage(QWidget):
         self.view.item.update()
         self.brush_size.setEnabled(mode=="Paint" and not self.doc.read_only)
         self.view.setDragMode(self.view.DragMode.ScrollHandDrag if mode=="Pan" else self.view.DragMode.NoDrag)
+        if mode=="Move event":
+            self.hover.setText("Select an event, then click an empty event tile to relocate it.")
+        elif mode=="Events":
+            self.hover.setText("Click a marker to select an event.")
 
     def layer_changed(self,*_):
         self.view.item.update()
@@ -452,7 +463,7 @@ class MapWorkspace(QMainWindow,MapTools):
         self.block_search.textChanged.connect(self.filter_blocks)
         self.block_filter.currentIndexChanged.connect(self.filter_blocks)
         self.palette_zoom=QComboBox()
-        for z in (32,48,64,96):
+        for z in (32,48,64,96,128):
             self.palette_zoom.addItem(f"{z}px",z)
         self.palette_zoom.setCurrentIndex(1)
         self.palette_zoom.currentIndexChanged.connect(self.resize_palette)
@@ -473,11 +484,22 @@ class MapWorkspace(QMainWindow,MapTools):
         event_buttons=QHBoxLayout()
         self.event_edit=QPushButton("Edit")
         self.event_edit.clicked.connect(self.edit_selected_event)
+        self.event_move=QPushButton("Move")
+        self.event_move.clicked.connect(self.start_move_event)
+        self.event_move.setToolTip("Select an event, then click a new empty tile on the map.")
+        self.event_add=QPushButton("Add…")
+        self.event_add.clicked.connect(self.add_event_dialog)
         self.event_jump=QPushButton("Go to destination")
         self.event_jump.clicked.connect(self.jump_event)
         event_buttons.addWidget(self.event_edit)
-        event_buttons.addWidget(self.event_jump)
+        event_buttons.addWidget(self.event_move)
+        event_buttons.addWidget(self.event_add)
         event_layout.addLayout(event_buttons)
+        event_layout.addWidget(self.event_jump)
+        self.event_details=QLabel()
+        self.event_details.setWordWrap(True)
+        self.event_details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        event_layout.addWidget(self.event_details)
         self.properties = QPlainTextEdit()
         self.properties.setReadOnly(True)
         self.minimap = MiniMap()
@@ -556,6 +578,8 @@ class MapWorkspace(QMainWindow,MapTools):
         page.changed.connect(self.update_state)
         page.view.viewport_changed.connect(self.update_minimap_view)
         page.preview_changed.connect(self.current_changed)
+        page.collision_mode.currentTextChanged.connect(self.refresh_block_icons)
+        page.mode.currentTextChanged.connect(self.update_event_buttons)
         page.brush_changed.connect(self.choose_palette_row)
         page.event_requested.connect(self.select_event_at)
         page.paste_requested.connect(self.paste_at)
@@ -575,7 +599,7 @@ class MapWorkspace(QMainWindow,MapTools):
         self.palette.clear()
         if page:
             for i,block in enumerate(page.blocks):
-                item = QListWidgetItem(QIcon(block),f"${i:02X}")
+                item = QListWidgetItem(QIcon(self.block_icon(page,i)),f"${i:02X}")
                 item.setToolTip(f"Block {i} (0x{i:02X})")
                 self.palette.addItem(item)
             self.palette.setCurrentRow(page.doc.brush)
@@ -616,6 +640,28 @@ class MapWorkspace(QMainWindow,MapTools):
                 if page and page.doc.entry.name == issue.map_name and issue.position:
                     page.center_event(*issue.position)
 
+    def block_icon(self,page,index):
+        block=page.blocks[index]
+        if page.collision is None or page.collision_mode.currentText()!="Tiles":
+            return block
+        tiles,allowed=page.collision
+        result=block.copy()
+        painter=QPainter(result)
+        try:
+            for i,t in enumerate(tiles[index*16:index*16+16]):
+                painter.fillRect(i%4*8,i//4*8,8,8,
+                                 QColor(40,200,95,100) if t in allowed else QColor(225,45,55,115))
+        finally:
+            painter.end()
+        return result
+
+    def refresh_block_icons(self,*_):
+        page=self.current()
+        if page:
+            for i in range(min(self.palette.count(),len(page.blocks))):
+                self.palette.item(i).setIcon(QIcon(self.block_icon(page,i)))
+            self.filter_blocks()
+
     def resize_palette(self,*_):
         size=self.palette_zoom.currentData()
         self.palette.setIconSize(QSize(size,size))
@@ -635,7 +681,12 @@ class MapWorkspace(QMainWindow,MapTools):
             count=usage[i]
             show=(not query or query in f"{i:02X}") and (mode==0 or (count>0 if mode==1 else count==0))
             item.setHidden(not show)
-            item.setToolTip(f"Block {i} (0x{i:02X}) · {count} occurrences in this map")
+            note=""
+            if page.collision:
+                tiles,allowed=page.collision
+                row=tiles[i*16:i*16+16]
+                note=f" · {sum(t in allowed for t in row)}/{len(row)} passable tiles"
+            item.setToolTip(f"Block {i} (0x{i:02X}) · {count} occurrences in this map"+note)
             visible+=int(show)
         self.block_info.setText(f"{visible}/{page.doc.count} blocks · Brush ${page.doc.brush:02X}")
 
@@ -679,11 +730,16 @@ class MapWorkspace(QMainWindow,MapTools):
         item=self.event_list.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item else None
 
-    def update_event_buttons(self):
+    def update_event_buttons(self,*_):
         key=self.selected_event_key()
         page=self.current()
         event=bool(page and key and key[0]=="event" and key[1]<len(page.events))
         self.event_edit.setEnabled(event and self.event_editable)
+        self.event_move.setEnabled(event and self.event_editable and not page.doc.read_only)
+        self.event_add.setEnabled(bool(page) and self.retail)
+        self.event_move.setText("Moving…" if page and page.mode.currentText()=="Move event" else "Move")
+        self.event_details.setText(page.events[key[1]].text if event else
+                                   "Select an event or connection." if page else "")
         self.event_jump.setEnabled(bool(page and key and (key[0]=="connection" or
                                    (event and self.retail and page.events[key[1]].kind=="warp_event"))))
 
@@ -706,10 +762,43 @@ class MapWorkspace(QMainWindow,MapTools):
             index=self.event_list.currentRow()
             chosen=matches[(matches.index(index)+1)%len(matches)] if index in matches else matches[0]
             self.event_list.setCurrentRow(chosen)
+        elif page.mode.currentText()=="Move event":
+            self.move_selected_event(position)
         else:
             self.event_list.setCurrentRow(-1)
             page.center_event(*position)
             self.statusBar().showMessage("No event on this square.",3000)
+
+    def start_move_event(self):
+        page=self.current()
+        if page and self.event_move.isEnabled():
+            page.mode.setCurrentText("Events" if page.mode.currentText()=="Move event" else "Move event")
+
+    def move_selected_event(self,position):
+        page=self.current()
+        key=self.selected_event_key()
+        if not (page and self.event_editable and key and key[0]=="event" and
+                0<=key[1]<len(page.events) and not page.doc.read_only):
+            self.statusBar().showMessage("Select an event first.",4000)
+            return
+        index=key[1]
+        entry=page.doc.entry
+        if not self.prepare_source_edit():
+            return
+        def move():
+            raw=entry.events.read_bytes()
+            if raw!=page.event_snapshot:
+                raise ValueError("Event source changed externally. Close and reopen this map.")
+            changes=move_event_plan(self.source,entry,raw,index,position)
+            old=page.events[index]
+            if self.commit_plan("Move event",changes,
+                                f"({old.x}, {old.y}) → {position}. Review scripted movements."):
+                current=self.current()
+                if current and current.doc.entry==entry:
+                    self.event_list.setCurrentRow(index)
+                    current.center_event(*position)
+                    current.mode.setCurrentText("Events")
+        self.guarded(move)
 
     def activate_event_item(self):
         key=self.selected_event_key()

@@ -121,7 +121,7 @@ class RetailMapSource:
         except (OSError, ValueError, KeyError, IndexError):
             return []
 
-    def blocks(self,entry,stage,weather):
+    def blocks(self,entry,stage,weather,*,palette_override=None):
         doc = self.block_document(entry)
         tiles = [[],[]]
         reader = getattr(self.game,"read_tileset_bank",None)
@@ -132,11 +132,19 @@ class RetailMapSource:
             raise ValueError("No bank 0 tileset graphics for "+entry.tileset)
         note = self.palette_note
         try:
-            colors,description,attrs,_ = self.game.preview_map_colors(self.root,entry.tileset,stage,entry.name,self.sgb)
+            if palette_override is not None:
+                if not self.features.tile_attributes:
+                    raise ValueError("Explicit palette slots require per-tile attributes.")
+                colors,description=palette_override
+                attrs=[]
+            else:
+                colors,description,attrs,_ = self.game.preview_map_colors(self.root,entry.tileset,stage,entry.name,self.sgb)
             if weather!="Clear" and callable(getattr(self.game,"weather_colors",None)):
                 colors,extra = self.game.weather_colors(self.root,entry.tileset,colors,weather,map_name=entry.name)
                 description += " | "+extra if extra else ""
         except (OSError,ValueError,KeyError,IndexError) as exc:
+            if palette_override is not None:
+                raise
             colors,attrs,description = [DMG]*8,[],"Grayscale fallback: "+str(exc)
         blocks = []
         for b in range(len(doc.t)//16):

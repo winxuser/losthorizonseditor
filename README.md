@@ -343,7 +343,8 @@ migration includes:
   changes canvas zoom. Each drag is one undo operation.
 - Dockable block palette, map properties, block usage and engine limits.
   Filter the palette by hexadecimal ID or usage in the current map, and choose
-  its thumbnail size. Replace matching block IDs in the map or selection from
+  its thumbnail size up to 128px. Tile collision mode also tints block thumbnails
+  and shows their passable tile counts in tooltips. Replace matching block IDs in the map or selection from
   Map tools (one layout undo operation).
 - Tile collision tint and base walking overlays where the source collision table
   is recognised.
@@ -367,12 +368,20 @@ The **Map tools** menu now includes:
   arguments, or Go to destination to open a recognised connected map or fixed
   warp target. Runtime LAST_MAP and ambiguous/conditional warp tables are not
   guessed. Text IDs and event numbering are preserved. Space World supports
-  coordinate edits only.
+  coordinate edits only. Select an event and choose Move, then click an empty
+  square to relocate it without changing the event order or other arguments.
+  Relocation uses the same confirmed source-write and backup workflow as other
+  structural edits, and refuses conditional tables.
 - Add NPC/sign/warp events (trainer and item templates are inert placeholders),
   create reciprocal warp pairs using clickable map previews, and edit reciprocal
   map connections with an offset/alignment preview for retail Gen I-style
   sources. The previews show layout geometry; the source writer still validates
   the connection rules.
+- World connections displays the source-derived layout of a connected area,
+  with map thumbnails, zoom/pan, inconsistent geometry and overlap warnings.
+  Select a map to open its editor or the existing reciprocal connection editor.
+  The overview does not write town-map coordinates or freely reposition maps;
+  unsupported connection formats are not inferred.
 - Validate project: read-only background scan of saved layouts, invalid block IDs,
   event bounds, fixed warp destinations and retail-style connections. Filter
   findings and open affected maps. Unsupported source tables are marked unverified;
@@ -382,7 +391,8 @@ The **Map tools** menu now includes:
   validation; edit the tileset, border block and existing music assignment.
 - Open wild encounter tables for the current map in supported modules;
   edit rates, levels and species or create an independent table.
-- Lost Horizons only: edit eight BG palette slot assignments, create interiors
+- Lost Horizons only: edit eight BG palette slot assignments with a live map
+  and selected-block preview before saving; create interiors
   or Region 2 outdoor maps, duplicate and delete maps, using existing
   source-registration rules.
 
