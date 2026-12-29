@@ -79,7 +79,7 @@ Third-party modules can opt into sprite set editing using `Features(edit_sprite_
 - PNG graphics importing.
 - Direct source PNG saving.
 - Tile palette assignment editing for compatible engines.
-- Unused asset scan and cleanup with previews and backups. The tool checks saved map layouts and borders, preserves block and tile IDs, and marks unused tile slots with a black X. You can protect extra IDs used by custom scripts or engine code.
+- Unused asset scan and cleanup with previews and backups. **Scan all / preview cleanup** indexes map layouts (including nested and unregistered `.blk` files), resolves assembly aliases, plans every blockset cleanup, then identifies unused graphics across all surviving blocks, including shared sheets and supported VRAM Bank 1 pointers. Apply the project-wide preview in one operation or preview a single tileset. Existing IDs and PNG dimensions are preserved; unused tile slots receive a black X. Borders, recognised engine/script references, unregistered layout IDs and manually protected IDs are retained. Dynamic assembly references still require manual review.
 
 ### Sprite Editor
 

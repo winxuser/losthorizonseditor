@@ -5,7 +5,7 @@ from tkinter import messagebox, ttk
 
 from .source_io import write_resize
 from .theme import modal_grab
-from .unused_assets import plan_cleanup, scan_project_references
+from .unused_assets import plan_cleanup, plan_project_cleanup
 
 
 def parse_keep_ids(text):
@@ -55,8 +55,9 @@ def open_cleanup(app):
         ttk.Label(options, text=label).grid(row=row, column=0, sticky="w")
         ttk.Entry(options, textvariable=variable).grid(row=row, column=1, sticky="ew")
     options.columnconfigure(1, weight=1)
-    ttk.Label(win, text="IDs and PNG dimensions stay in place. Enter any extra IDs used "
-                        "by custom scripts or engine code. Dynamic references require manual review.",
+    ttk.Label(win, text="Scan all tilesets to plan a project-wide cleanup, including shared graphics. "
+                        "IDs and PNG dimensions stay in place. Keep extra IDs used by custom scripts "
+                        "or engine code; dynamic references require manual review.",
               wraplength=680, padding=8).pack(fill="x")
 
     footer = ttk.Frame(win, padding=8)
@@ -69,6 +70,7 @@ def open_cleanup(app):
     scroll.pack(side="right", fill="y")
     report.pack(side="left", fill="both", expand=True)
     preview = None
+    preview_all = False
 
     def show(lines):
         report.configure(state="normal")
@@ -77,8 +79,9 @@ def open_cleanup(app):
         report.configure(state="disabled")
 
     def invalidate(*args):
-        nonlocal preview
+        nonlocal preview, preview_all
         preview = None
+        preview_all = False
         apply_button.configure(state="disabled")
 
     def parameters():
@@ -120,36 +123,50 @@ def open_cleanup(app):
             apply_button.configure(state="normal")
 
     def scan_all():
+        nonlocal preview, preview_all
         invalidate()
         try:
-            settings = parameters()
-            references = scan_project_references(root)
+            preview = plan_project_cleanup(root, names, features, **parameters())
         except (OSError, ValueError) as exc:
             show([str(exc)])
             return
-        lines = ["All tilesets. Select one and preview cleanup to apply changes.", ""]
-        for name in names:
-            try:
-                result = plan_cleanup(root, name, features, references=references, **settings)
-            except (OSError, ValueError) as exc:
-                lines.append(f"{name}: {exc}")
-                continue
-            count = sum(map(len, result.marked_tiles.values()))
-            lines.append(f"{name}: {len(result.unused_blocks)} unused blocks, "
-                         f"{len(result.cleared_blocks)} to clear, {len(result.trimmed_blocks)} to trim"
-                         + (f", {count} tile slots to mark" if tiles.get() else "")
-                         + (" | review required" if result.warnings else ""))
+        preview_all = True
+        result = preview
+        lines = [f"Project-wide preview: {result.layout_count} map layout files read, "
+                 f"{len(result.blocksets)} blocksets checked.", ""]
+        for name, plan in result.blocksets.items():
+            lines.append(f"{name}: {plan.map_count} maps / {len(plan.unused_blocks)} unused blocks, "
+                         f"{len(plan.cleared_blocks)} to clear, {len(plan.trimmed_blocks)} to trim")
+            if plan.cleared_blocks:
+                lines.append("  Clear: " + format_ids(plan.cleared_blocks))
+            if plan.trimmed_blocks:
+                lines.append("  Trim: " + format_ids(plan.trimmed_blocks))
+        if tiles.get():
+            lines.extend(("", f"{sum(map(len, result.marked_tiles.values()))} unused tile slots "
+                              "to mark across shared and individual graphics sheets:"))
+            for path, ids in result.marked_tiles.items():
+                lines.append(f"{path.name}: {format_ids(ids)}")
+            for path, ids in result.padding_tiles.items():
+                lines.append(f"{path.name} build padding to keep blank: {format_ids(ids)}")
+        if result.warnings:
+            lines.extend(("", "Review before cleanup:", *result.warnings))
+        lines.extend(("", f"{len(result.changes)} source files to update. "
+                          "Apply cleanup writes this entire preview with backups."))
         show(lines)
+        if result.changes:
+            apply_button.configure(state="normal")
 
     def apply():
         if preview is None or not preview.changes:
             return
-        if not messagebox.askyesno("Apply cleanup", "Write the previewed changes and create backups? "
+        scope = "the entire project" if preview_all else selected.get()
+        if not messagebox.askyesno("Apply cleanup", f"Write changes for {scope} and create backups? "
                                    "Only proceed after reviewing IDs used by custom scripts and engine code.",
                                    parent=win):
             return
         try:
-            current = plan_cleanup(root, selected.get(), features, **parameters())
+            current = (plan_project_cleanup(root, names, features, **parameters()) if preview_all
+                       else plan_cleanup(root, selected.get(), features, **parameters()))
             if current != preview:
                 invalidate()
                 show(["Sources changed since the preview. Run Preview cleanup again."])
@@ -159,18 +176,25 @@ def open_cleanup(app):
             messagebox.showerror("Cleanup failed", str(exc), parent=win)
             return
         app.clip = None
-        if app.doc and getattr(app, "loaded", None) == selected.get():
+        active_plan = (current.blocksets.get(getattr(app, "loaded", None)) if preview_all
+                       else current if getattr(app, "loaded", None) == selected.get() else None)
+        if app.doc and active_plan is not None:
             app.switch()
-            if current.cleared_blocks:
-                app.block = current.cleared_blocks[0]
+            if active_plan.cleared_blocks:
+                app.block = active_plan.cleared_blocks[0]
                 app.zoom_browser()
                 app.draw_edit()
         elif app.doc:
             app.reload()
+        if preview_all:
+            lines = ["Project-wide cleanup saved. Backup files were created for every changed file.",
+                     f"Cleared block slots: {sum(len(p.cleared_blocks) for p in current.blocksets.values())}",
+                     f"Removed trailing blocks: {sum(len(p.trimmed_blocks) for p in current.blocksets.values())}"]
+        else:
+            lines = ["Cleanup saved. Backup files were created for every changed file.",
+                     f"Cleared block slots: {format_ids(current.cleared_blocks)}",
+                     f"Removed trailing blocks: {format_ids(current.trimmed_blocks)}"]
         invalidate()
-        lines = ["Cleanup saved. Backup files were created for every changed file.",
-                 f"Cleared block slots: {format_ids(current.cleared_blocks)}",
-                 f"Removed trailing blocks: {format_ids(current.trimmed_blocks)}"]
         for path, ids in current.marked_tiles.items():
             lines.append(f"{path.name} tile slots marked with an X: {format_ids(ids)}")
         if tiles.get() and not current.marked_tiles:
@@ -179,7 +203,7 @@ def open_cleanup(app):
             lines.append(f"{path.name} build padding kept blank: {format_ids(ids)}")
         show(lines + ["", *(str(path.relative_to(root)) for path in current.changes)])
 
-    ttk.Button(footer, text="Scan all tilesets", command=scan_all).pack(side="left")
+    ttk.Button(footer, text="Scan all / preview cleanup", command=scan_all).pack(side="left")
     ttk.Button(footer, text="Preview cleanup", command=preview_selected).pack(side="left", padx=6)
     apply_button = ttk.Button(footer, text="Apply cleanup", command=apply, state="disabled")
     apply_button.pack(side="left")

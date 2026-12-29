@@ -53,52 +53,123 @@ def tileset_links(root):
     return links, header_tiles, dict(zip(names, (row[0].strip() for row in rows)))
 
 
-def map_blocks(root, blockset, links, labels, layouts):
-    used, unknown_layouts, missing = set(), set(), []
-    referenced_layouts = set()
+@dataclass
+class MapUsage:
+    used: dict[Path, set[int]]
+    counts: dict[Path, int]
+    uncertain: set[int]
+    warnings: tuple[str, ...]
+    issues: dict[Path, tuple[str, ...]]
+    layout_count: int
+
+
+def index_map_blocks(root, links, labels, layouts, declared_layouts=()):
+    """Read each map layout once, then attribute IDs to every owning blockset."""
+    used, counts, issues = {}, {}, {}
+    referenced_layouts, shadowed_layouts = set(), set()
+    missing, cache = [], {}
+    constants = root / "constants/map_constants.asm"
+    sizes = {}
+    if constants.is_file():
+        for line in asm_lines(constants):
+            row = re.match(r"map_const\s+(\w+)\s*,\s*(\d+)\s*,\s*(\d+)\b", line)
+            if row:
+                sizes[row[1]] = int(row[2]) * int(row[3])
     headers = sorted((root / "data/maps/headers").rglob("*.asm"))
     if not headers:
         raise ValueError("No map headers found. Open the root of a supported disassembly.")
-    mapped = 0
+
+    def read_ids(path):
+        if path not in cache:
+            cache[path] = set(path.read_bytes())
+        return cache[path]
+
     for header in headers:
         for line in asm_lines(header):
             if not line.startswith("map_header "):
                 continue
-            fields = re.match(r"map_header\s+(\w+)\s*,\s*\w+\s*,\s*(\w+)(?=\s*(?:,|$))", line)
+            fields = re.match(r"map_header\s+(\w+)\s*,\s*(\w+)\s*,\s*(\w+)(?=\s*(?:,|$))", line)
             if not fields:
                 missing.append(f"Unsupported map header {header.name}")
                 continue
-            name, constant = fields.groups()
+            name, map_constant, constant = fields.groups()
             if constant in links:
                 target = links[constant][0]
-            elif constant in TILESET_IDS:
+            elif constant in TILESET_IDS and not (root / "data/tilesets/tileset_headers.asm").is_file():
                 target = root / "gfx/blocksets" / (blockset_name(root, constant) + ".bst")
             else:
                 missing.append(f"{name}: unknown tileset {constant}")
                 continue
-            layout = labels.get(name + "_Blocks", root / "maps" / (name + ".blk"))
+            if not target.is_file():
+                missing.append(f"{name}: blockset not found: {target.name}")
+                continue
+            direct = root / "maps" / (name + ".blk")
+            layout = labels.get(name + "_Blocks", direct)
+            if layout != direct:
+                # A named file bypassed by an explicit assembly alias is not a live map.
+                shadowed_layouts.add(direct)
+            counts[target] = counts.get(target, 0) + 1
+            ids = used.setdefault(target, set())
+            errors = issues.setdefault(target, [])
             if layout.is_file():
                 referenced_layouts.add(layout)
-            if target != blockset:
-                continue
-            mapped += 1
-            if layout.is_file():
-                used.update(layout.read_bytes())
+                ids.update(read_ids(layout))
+                if map_constant in sizes and layout.stat().st_size != sizes[map_constant]:
+                    errors.append(f"{name}: map layout length does not match its dimensions")
             else:
-                missing.append(f"{name}: missing map layout")
+                errors.append(f"{name}: missing map layout")
             objects = root / "data/maps/objects" / (name + ".asm")
             lines = asm_lines(objects) if objects.is_file() else []
             border = next((lines[i + 1] for i, row in enumerate(lines[:-1])
                            if row.rstrip(":") == name + "_Object"), "")
             value = re.fullmatch(r"db\s+(\$[\da-fA-F]+|\d+)", border)
             if value:
-                used.add(number(value[1]))
+                ids.add(number(value[1]))
             else:
-                missing.append(f"{name}: border block could not be read")
-    for path in layouts - referenced_layouts:
+                errors.append(f"{name}: border block could not be read")
+
+    uncertain = set()
+    for path in layouts - referenced_layouts - (shadowed_layouts - set(declared_layouts)):
         if path.is_file():
-            unknown_layouts.update(path.read_bytes())
-    return used, unknown_layouts, tuple(dict.fromkeys(missing)), mapped
+            # An unregistered layout could belong to any tileset.
+            uncertain.update(read_ids(path))
+    if not counts:
+        missing.append("No supported map headers could be resolved.")
+    return MapUsage(used, counts, uncertain, tuple(dict.fromkeys(missing)),
+                    {path: tuple(dict.fromkeys(errors)) for path, errors in issues.items()},
+                    len(cache))
+
+
+def map_blocks(root, blockset, links, labels, layouts):
+    usage = index_map_blocks(root, links, labels, layouts)
+    return (usage.used.get(blockset, set()), usage.uncertain,
+            usage.warnings + usage.issues.get(blockset, ()), usage.counts.get(blockset, 0))
+
+
+def bank1_graphics(root, links):
+    """Read the Lost Horizons far-pointer table; never guess shared bank 1 owners."""
+    path = root / "data/tilesets/bank1_graphics.asm"
+    if not path.is_file() or not links:
+        return {}
+    lines = asm_lines(path)
+    try:
+        start = lines.index("TilesetBank1GraphicsPointers::") + 1
+        end = lines.index("TilesetBank1GraphicsPointersEnd::", start)
+    except ValueError:
+        return {}
+    rows = [re.fullmatch(r"(?:mbc5_farptr|farptr|dba)\s+(\w+)", line)
+            for line in lines[start:end]]
+    # links preserves the order of the tileset constants, but may be incomplete.
+    _, _, names = tileset_links(root)
+    if len(rows) != len(names) or not all(rows):
+        return {}
+    labels = incbin_labels(root, "gfx/tilesets.asm")
+    result = {}
+    for constant, row in zip(names, rows):
+        binary = labels.get(row[1])
+        if binary and binary.suffix == ".2bpp" and constant in links:
+            result[constant] = links[constant][0], binary.with_suffix(".png")
+    return result
 
 
 def scoped_tile_table(path, lines, names):
@@ -175,17 +246,40 @@ def scoped_tile_table(path, lines, names):
     return result, unscoped
 
 
+def script_block_ids(lines):
+    """Resolve simple literal block writes without mistaking coordinates for blocks.
+
+    If a file uses indirect or ambiguous writes, retain its numeric literals
+    conservatively. This is not a general assembly data-flow analyser.
+    """
+    matches = [(i, line) for i, line in enumerate(lines) if BLOCK_COMMAND.search(line)]
+    if not matches:
+        return set()
+    values = set()
+    for index, line in matches:
+        if re.fullmatch(r"ld\s*\[wNewTileBlockID\]\s*,\s*a", line, re.I):
+            previous = lines[index - 1] if index else ""
+            literal = re.fullmatch(r"ld\s+a\s*,\s*(\$[\da-fA-F]+|0x[\da-fA-F]+|\d+)", previous, re.I)
+            if not literal:
+                return literal_ids("\n".join(lines))
+            values.add(number(literal[1]))
+        elif re.fullmatch(r"(?:call|farcall|predef|jp)\s+ReplaceTileBlock", line, re.I):
+            continue
+        else:
+            # A macro, indirect access, or a branch target may supply another ID.
+            return literal_ids("\n".join(lines))
+    return values if values else literal_ids("\n".join(lines))
+
+
 def protected_source_ids(root, names):
     """Keep literal script operands and tile IDs defined in common engine tables."""
     blocks = {0}
     tiles = {0}
     scoped_tiles = {}
-    for folder in ("scripts", "data/maps", "engine"):
+    for folder in ("scripts", "data/maps", "engine", "home"):
         for path in (root / folder).rglob("*.asm"):
-            lines = asm_lines(path)
-            if any(BLOCK_COMMAND.search(line) for line in lines):
-                # A routine can modify a map other than the one it lives in.
-                blocks.update(literal_ids("\n".join(lines)))
+            # A routine can modify a map other than the one it lives in.
+            blocks.update(script_block_ids(asm_lines(path)))
     for path in (root / "data/tilesets").glob("*.asm"):
         lines = asm_lines(path)
         scoped = scoped_tile_table(path, lines, names) if names else None
@@ -271,6 +365,8 @@ class ProjectReferences:
     engine_tiles: set[int]
     scoped_tiles: dict[str, set[int]]
     build_rules: tuple
+    usage: MapUsage | None = None
+    bank1_links: dict | None = None
 
 
 def scan_project_references(root):
@@ -278,21 +374,21 @@ def scan_project_references(root):
     links, header_tiles, names = tileset_links(root)
     script_blocks, engine_tiles, scoped_tiles = protected_source_ids(root, names)
     labels = incbin_labels(root, "maps.asm")
-    if any(label.endswith("_Blocks") and path.suffix == ".blk" for label, path in labels.items()):
-        # Retail sources leave duplicate .blk files on disk for some maps
-        # that load a different file through an assembly label alias.
-        layouts = set()
-        for path in root.rglob("*.asm"):
-            if any(part.startswith(".") for part in path.relative_to(root).parts):
-                continue
-            for line in asm_lines(path):
-                match = LAYOUT_INCBIN.search(line)
-                if match:
-                    layouts.add(source_path(root, match[1]))
-    else:
-        layouts = set((root / "maps").rglob("*.blk"))
+    # Include every on-disk map, including nested folders and layouts not yet
+    # registered by a header. Explicit assembly aliases identify stale copies.
+    layouts = set((root / "maps").rglob("*.blk"))
+    declared_layouts = set()
+    for path in root.rglob("*.asm"):
+        if any(part.startswith(".") for part in path.relative_to(root).parts):
+            continue
+        for line in asm_lines(path):
+            match = LAYOUT_INCBIN.search(line)
+            if match:
+                declared_layouts.add(source_path(root, match[1]))
+    layouts.update(declared_layouts)
+    usage = index_map_blocks(root, links, labels, layouts, declared_layouts)
     return ProjectReferences(links, labels, layouts, script_blocks, engine_tiles | header_tiles,
-                             scoped_tiles, tileset_build_rules(root))
+                             scoped_tiles, tileset_build_rules(root), usage, bank1_graphics(root, links))
 
 
 @dataclass
@@ -308,14 +404,17 @@ class CleanupPlan:
 
 
 def plan_cleanup(root, tileset, features, *, remove_blocks=True, remove_tiles=False,
-                 keep_blocks=(), keep_tiles=(), references=None):
+                 keep_blocks=(), keep_tiles=(), references=None, block_changes=None):
     root = root.resolve()
     references = references if references is not None else scan_project_references(root)
     links = references.tileset_links
     paths = tuple(source_path(root, f"gfx/blocksets/{tileset}{ext}") for ext in features.blockset_extensions)
     doc = Doc(paths)
     original, original_attrs = doc.state()
-    used, uncertain, warnings, map_count = map_blocks(root, paths[0], links, references.map_labels, references.layouts)
+    usage = references.usage or index_map_blocks(root, links, references.map_labels, references.layouts)
+    used, uncertain = usage.used.get(paths[0], set()), usage.uncertain
+    warnings = usage.warnings + usage.issues.get(paths[0], ())
+    map_count = usage.counts.get(paths[0], 0)
     count = len(original) // BLOCK_BYTES
     if any(block >= count for block in used):
         warnings += ("A map or border refers to a block beyond the end of this blockset.",)
@@ -343,34 +442,45 @@ def plan_cleanup(root, tileset, features, *, remove_blocks=True, remove_tiles=Fa
                 changes[path] = old, new
 
     if remove_tiles and not warnings:
-        dependencies = {}
-        for blockset, sheet in links.values():
-            dependencies.setdefault(blockset, set()).add(sheet)
+        bank_links = (links, references.bank1_links or {})
+        dependencies = [{}, {}]
+        for bank, table in enumerate(bank_links):
+            for blockset, sheet in table.values():
+                dependencies[bank].setdefault(blockset, set()).add(sheet)
         blocksets = sorted((root / "gfx/blocksets").glob("*.bst"))
         engine_tiles = references.engine_tiles | set(keep_tiles)
-        targets = dependencies.get(paths[0], {root / "gfx/tilesets" / (tileset + ".png")})
+        targets = [(0, sheet) for sheet in dependencies[0].get(
+            paths[0], {root / "gfx/tilesets" / (tileset + ".png")})]
         if features.tile_attributes:
-            targets = targets | {root / "gfx/tilesets" / (tileset + "_bank1.png")}
-        for sheet in sorted(targets):
-            bank = int(sheet.stem.endswith("_bank1"))
+            targets += [(1, sheet) for sheet in dependencies[1].get(
+                paths[0], {root / "gfx/tilesets" / (tileset + "_bank1.png")})]
+        planned = block_changes or {}
+        for bank, sheet in sorted(targets):
             sheet = source_path(root, sheet.relative_to(root))
             if not sheet.is_file():
+                warnings += (f"Missing graphics sheet: {sheet.name}",)
                 continue
             needed = engine_tiles | tile_ids(data, attrs, bank, features.tile_attributes)
             for constant, ids in references.scoped_tiles.items():
-                link = links.get(constant)
-                if link is None or link[1] == sheet or features.tile_attributes:
+                link = bank_links[bank].get(constant)
+                if link is None or link[1] == sheet:
                     needed.update(ids)
+            # A shared flower frame is loaded separately from tile $03.
+            # Protect the original slot and avoid modifying animation assets.
+            if features.tile_attributes and not bank:
+                needed.add(3)
             for other in blocksets:
                 if other == paths[0]:
                     continue
-                # Without an exact link, or for bank 1, protect all IDs that
-                # neighbouring blocksets could read from this sheet.
-                if not bank and other in dependencies and sheet not in dependencies[other]:
+                # Unknown graphics ownership remains conservative; known
+                # banks only consider blocksets actually sharing this sheet.
+                if other in dependencies[bank] and sheet not in dependencies[bank][other]:
                     continue
-                other_data = other.read_bytes()
+                other_data = planned[other][1] if other in planned else other.read_bytes()
                 attr_path = other.with_suffix(".attr")
-                other_attrs = attr_path.read_bytes() if features.tile_attributes and attr_path.is_file() else None
+                other_attrs = None
+                if features.tile_attributes and attr_path.is_file():
+                    other_attrs = planned[attr_path][1] if attr_path in planned else attr_path.read_bytes()
                 if other_attrs is not None and len(other_attrs) != len(other_data):
                     other_attrs = None
                 needed.update(tile_ids(other_data, other_attrs, bank, features.tile_attributes))
@@ -389,3 +499,45 @@ def plan_cleanup(root, tileset, features, *, remove_blocks=True, remove_tiles=Fa
                 changes[sheet] = old, new
                 sheets[sheet] = marked
     return CleanupPlan(changes, map_count, unused, tuple(cleared), tuple(trimmed), sheets, padding_sheets, warnings)
+
+
+@dataclass
+class ProjectCleanupPlan:
+    changes: dict[Path, tuple[bytes, bytes]]
+    blocksets: dict[str, CleanupPlan]
+    marked_tiles: dict[Path, tuple[int, ...]]
+    padding_tiles: dict[Path, tuple[int, ...]]
+    layout_count: int
+    warnings: tuple[str, ...]
+
+
+def plan_project_cleanup(root, names, features, *, remove_blocks=True, remove_tiles=False,
+                         keep_blocks=(), keep_tiles=()):
+    """Phase 1: plan every blockset; phase 2: trace surviving cells to shared sheets."""
+    references = scan_project_references(root)
+    plans, changes, marked, padding, warnings = {}, {}, {}, {}, []
+    settings = dict(remove_blocks=remove_blocks, keep_blocks=keep_blocks, keep_tiles=keep_tiles,
+                    references=references)
+
+    for name in names:
+        result = plan_cleanup(root, name, features, remove_tiles=False, **settings)
+        plans[name] = result
+        changes.update(result.changes)
+        warnings.extend(f"{name}: {warning}" for warning in result.warnings)
+
+    if remove_tiles:
+        block_changes = dict(changes)
+        for name in names:
+            result = plan_cleanup(root, name, features, remove_tiles=True,
+                                  block_changes=block_changes, **settings)
+            plans[name] = result
+            for path, change in result.changes.items():
+                if path in changes and changes[path] != change:
+                    raise ValueError(f"Conflicting cleanup plans for shared source {path.name}.")
+                changes[path] = change
+            marked.update(result.marked_tiles)
+            padding.update(result.padding_tiles)
+            warnings.extend(f"{name}: {warning}" for warning in result.warnings)
+
+    return ProjectCleanupPlan(changes, plans, marked, padding, references.usage.layout_count,
+                              tuple(dict.fromkeys(warnings)))
