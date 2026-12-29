@@ -5,3 +5,8 @@ from .adapter import (
     pokemon_palette_entry, pokemon_palette_choices, trainer_palette_entry,
     open_project_editor,
 )
+
+
+def native_map_source(root):
+    from .native_maps import native_map_source as open_source
+    return open_source(root)

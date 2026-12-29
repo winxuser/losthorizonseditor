@@ -329,12 +329,32 @@ On Windows, use `.venv-qt\Scripts\python.exe` in place of
 The preview includes a dockable project explorer, recent project folders, native
 overview and engine capacity tabs, background source scans, and persistent
 light/dark themes and window layout. It only lists editors supported by the
-selected installed game module. The existing map, tileset, sprite, palette,
-town map, encounter and module-specific editors open in separate Tkinter
-windows for now. Only one such editor can be open at a time to avoid conflicting
-source edits. Close that editor before switching projects or exiting the workspace.
-Capacity displays saved source only; open an RGBDS link map to inspect reported
-bank usage.
+selected installed game module. Capacity displays saved source only; open an RGBDS
+link map to inspect reported bank usage.
+
+The native **Map Editor** is available for the built-in Red/Blue, Yellow,
+PokéRed-GBC, Lost Horizons and Space World 1997 modules when present. Its first
+migration includes:
+
+- Searchable map explorer, grouped by source region where applicable and by area type.
+- Multiple map tabs with independent undo/redo, paint, flood fill, pan, zoom and
+  right-click block sampling.
+- Dockable block palette and read-only map properties, block usage and engine limits.
+- Warp, sign, NPC and connection overlays; optional player sprite preview
+  (Shift-click to position it). Events with unsupported source expressions may
+  not be shown.
+- Source-backed palette previews, simulated GBC lighting, and Lost Horizons
+  time-of-day/weather choices where available. Space World uses sample palettes.
+- Save map / Save all with backups, external-change checks, shared-layout
+  protection and unsaved-change prompts.
+
+Layout painting writes the existing .blk files, not a compiled ROM. Advanced
+operations (event editing, map registration, resizing, connections and map-specific
+settings) remain in **Legacy map tools…**, with the original per-module permissions.
+Other editors still open in separate Tkinter windows. Switching to these requires
+saving or discarding open native map changes; close the legacy editor before
+switching projects or opening another editor. Custom modules can stay on the
+legacy map editor until they provide a native map source adapter.
 
 The normal command `python3 lost_horizons_editor.py` still opens the original
 interface. Existing Windows/Linux release packaging is unchanged and excludes the

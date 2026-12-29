@@ -361,6 +361,7 @@ class Workspace(QMainWindow):
         self.tabs.addTab(self.overview, "Overview")
         self.tabs.tabBar().setTabButton(0, self.tabs.tabBar().ButtonPosition.RightSide, None)
         self.capacity_page = None
+        self.map_page = None
         self.nav = QTreeWidget()
         self.nav.setHeaderHidden(True)
         self.nav.setIndentation(14)
@@ -501,7 +502,8 @@ class Workspace(QMainWindow):
         except (OSError, ValueError, KeyError) as exc:
             QMessageBox.warning(self, "Open project", str(exc))
             return False
-        self.close_project()
+        if not self.close_project():
+            return False
         self.root, self.profile = root, profile
         self.settings.setValue("folders/" + profile, str(root))
         self.settings.setValue("folders/auto", str(root))
@@ -515,8 +517,8 @@ class Workspace(QMainWindow):
         return True
 
     def close_project(self):
-        if not self.can_switch():
-            return
+        if not self.can_switch() or not self.close_map_workspace():
+            return False
         self.generation += 1
         self.root = self.profile = self.report = None
         self.rows, self.error = [], ""
@@ -526,6 +528,12 @@ class Workspace(QMainWindow):
         self.rebuild_navigation()
         self.setWindowTitle("Lost Horizons Studio — Qt preview")
         self.statusBar().showMessage("No project open")
+        return True
+
+    def close_map_workspace(self):
+        if self.map_page is None:
+            return True
+        return self.close_tab(self.tabs.indexOf(self.map_page))
 
     def close_tab(self, index):
         if index <= 0:
@@ -534,12 +542,17 @@ class Workspace(QMainWindow):
         if page is self.legacy_page and self.process is not None:
             QMessageBox.information(self, "Editor open", "Close the editor window first to avoid losing changes.")
             return
+        if page is self.map_page:
+            if not page.confirm_close_all():
+                return False
+            self.map_page = None
         if page is self.capacity_page:
             self.capacity_page = None
         if page is self.legacy_page:
             self.legacy_page = None
         self.tabs.removeTab(index)
         page.deleteLater()
+        return True
 
     def open_editor(self, key):
         if key == "overview":
@@ -559,10 +572,31 @@ class Workspace(QMainWindow):
         elif self.process is not None:
             self.tabs.setCurrentWidget(self.legacy_page)
             QMessageBox.information(self, "Editor open", "Close the current editor before opening another.")
+        elif key == "map":
+            if self.map_page is not None:
+                self.tabs.setCurrentWidget(self.map_page)
+                return
+            from .map_workspace_data import native_source
+            from .qt_map_workspace import MapWorkspace
+            try:
+                source = native_source(self.root, self.profile)
+            except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+                QMessageBox.warning(self, "Native map editor", str(exc) + "\nOpening legacy map tools.")
+                source = None
+            if source is None or not source.entries:
+                self.open_legacy(entries[key])
+                return
+            self.map_page = MapWorkspace(source)
+            self.map_page.saved.connect(self.scan)
+            self.map_page.legacy_requested.connect(lambda: self.open_legacy(entries[key]))
+            self.tabs.addTab(self.map_page, "Map Editor")
+            self.tabs.setCurrentWidget(self.map_page)
         else:
             self.open_legacy(entries[key])
 
     def open_legacy(self, entry):
+        if not self.close_map_workspace():
+            return
         if self.legacy_page is not None:
             self.close_tab(self.tabs.indexOf(self.legacy_page))
         page = QWidget()
@@ -662,7 +696,7 @@ class Workspace(QMainWindow):
         self.statusBar().showMessage(error or f"{self.root.name} · {len(rows)} capacity records")
 
     def closeEvent(self, event):
-        if not self.can_switch():
+        if not self.can_switch() or (self.map_page is not None and not self.map_page.confirm_close_all()):
             event.ignore()
             return
         self.settings.setValue("geometry", self.saveGeometry())
