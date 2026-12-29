@@ -94,6 +94,11 @@ def grouped_map_engine(root):
     return any(re.match(r"new_map_group\s+MAPGROUP_REGION_2\b", line) for line in asm_lines(root / "constants/map_constants.asm"))
 
 
+def initial_map_group(root):
+    """Flat Gen I tables have no group; the grouped engine has a legacy main region."""
+    return "MAPGROUP_NIHON" if grouped_map_engine(root) else None
+
+
 def map_creation_allowed(root):
     return get_game(detect_profile(root)).FEATURES.create_maps and grouped_map_engine(root)
 

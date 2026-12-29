@@ -2,14 +2,14 @@
 
 import re
 
-from .profiles import grouped_map_engine
+from .profiles import grouped_map_engine, initial_map_group
 from .source_io import asm_lines, incbin_labels
 from .tilesets import NAMES, TILESET_IDS
 
 
 def map_ids(root):
     ids = {}
-    group = "MAPGROUP_NIHON"
+    group = initial_map_group(root)
     index = 0
     macro = False
     for line in asm_lines(root / "constants/map_constants.asm"):
@@ -469,7 +469,7 @@ def outdoor_sprite_choices(root, name):
         # unsupported/empty table from a verified indoor map where possible.
         constants = root / "constants/map_constants.asm"
         boundary = "FIRST_REGION2_INDOOR_MAP" if group == "MAPGROUP_REGION_2" else "FIRST_INDOOR_MAP"
-        group_now = "MAPGROUP_NIHON"
+        group_now = initial_map_group(root)
         count = 0
         for line in asm_lines(constants):
             m = re.fullmatch(r"new_map_group\s+(\w+)", line)
@@ -518,7 +518,11 @@ def event_choices(root, name, kind, args):
         return choices
     if kind == "warp_event":
         ids = map_ids(root)
-        return {2: sorted(ids) + ["LAST_MAP", "-1"], 4: sorted({g for g, i in ids.values()})}
+        choices = {2: sorted(ids) + ["LAST_MAP", "-1"]}
+        groups = sorted({g for g, _ in ids.values() if g is not None})
+        if groups:
+            choices[4] = groups
+        return choices
     return {}
 
 

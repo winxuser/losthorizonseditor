@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 
-from .profiles import detect_profile, get_game
+from .profiles import detect_profile, get_game, initial_map_group
 
 
 @dataclass(frozen=True)
@@ -222,7 +222,7 @@ def pokemon_indexes(root):
 def map_groups(root, spaceworld=False):
     path = root / "constants/map_constants.asm"
     groups = {}
-    group = None if spaceworld else "MAPGROUP_NIHON"
+    group = None if spaceworld else initial_map_group(root)
     start = 1 if spaceworld else 0
     current = start
     for code in lines(path):
@@ -235,7 +235,7 @@ def map_groups(root, spaceworld=False):
         elif code == "endgroup" and spaceworld:
             group = None
         elif m := re.fullmatch(r"map_const\s+(\w+)\s*,\s*(\d+)\s*,\s*(\d+)", code):
-            if group is None:
+            if spaceworld and group is None:
                 raise ValueError("Map outside a map group")
             groups.setdefault(group, []).append((current, m[1], int(m[2]), int(m[3])))
             current += 1
@@ -245,13 +245,13 @@ def map_groups(root, spaceworld=False):
             amount = literal(m[1]) if m[1] else 1
             if amount > 256:
                 raise ValueError("Excessive map skip")
-            if group is None:
+            if spaceworld and group is None:
                 raise ValueError("Map skip outside a map group")
             groups.setdefault(group, []).extend((i, None, 0, 0) for i in range(current, current + amount))
             current += amount
         elif m := re.fullmatch(r"const_next\s+(\S+)", code):
             target = literal(m[1])
-            if target < current or target > 256 or group is None:
+            if target < current or target > 256 or (spaceworld and group is None):
                 raise ValueError("Nonsequential map IDs")
             groups.setdefault(group, []).extend((i, None, 0, 0) for i in range(current, target))
             current = target
@@ -389,12 +389,12 @@ def project_capacity(root, report=None):
             reserved=tuple(i for i,n,w,h in entries if i not in candidates and (w==0 or h==0))
             used=len(entries)-len(candidates)-len(reserved)
             limit=255 if sw else configured_map_limit(root,group)
-            rows.append(Capacity("Maps",group,used,len(entries),limit,candidates,reserved,
+            rows.append(Capacity("Maps",group or "Map IDs (single table)",used,len(entries),limit,candidates,reserved,
                         "1-based byte ID ceiling" if sw else "LAST_MAP assertion" if limit is not None else "Unverified",
                         "constants/map_constants.asm",
                         "Allocated includes unused placeholders. Map creation also needs registration tables, ROM space and supported module writes."))
         return rows
-    collect("Maps","Map groups",maps)
+    collect("Maps","Map registrations",maps)
 
     common=[
         ("Tilesets","Registered tileset IDs","tileset_constants.asm","NUM_TILESETS",()),

@@ -83,7 +83,10 @@ class EncounterSource:
                     labels[m[1]] = (path, m.end(), end, m[1])
             main = root / self.start
             raw = self.files[main]
-            for group, table in (("MAPGROUP_NIHON", "WildDataPointers"), ("MAPGROUP_REGION_2", "Region2WildDataPointers")):
+            ids = map_ids(root)
+            # The primary table is flat on retail ROMs and grouped on Lost Horizons.
+            primary_group = next(iter(ids.values()))[0] if ids else None
+            for group, table in ((primary_group, "WildDataPointers"), ("MAPGROUP_REGION_2", "Region2WildDataPointers")):
                 match = re.search(r"(?m)^" + table + r"::?[ \t]*$", raw)
                 if not match:
                     continue
@@ -93,7 +96,7 @@ class EncounterSource:
                 rows = list(re.finditer(r"(?m)^[ \t]*dw[ \t]+(\w+)[ \t]*(?:;[^\n]*)?$",
                                         raw,)) # filter strictly by table boundary below
                 rows = [m for m in rows if match.end() <= m.start() < match.end()+end.start()]
-                for name, (map_group, index) in map_ids(root).items():
+                for name, (map_group, index) in ids.items():
                     if map_group != group or index >= len(rows):
                         continue
                     pointer = rows[index]
