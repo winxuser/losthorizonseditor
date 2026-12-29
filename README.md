@@ -30,6 +30,28 @@ Please note, this toolkit has been built with AI.
 
 Support may vary depending on the features and engine modifications present in each disassembly.
 
+### Module-specific features
+
+| Capability | Red / Blue | Yellow | PokéRed-GBC | Lost Horizons |
+|---|---|---|---|---|
+| Edit existing maps, tilesets, sprites and town map | Yes | Yes | Yes | Yes |
+| New, duplicate or delete maps | No | No | No | Grouped map engine |
+| Expand or physically shrink blocksets | Yes | No | No | Yes |
+| Edit source RGB colours | No (preview only) | No (preview only) | Yes | Yes |
+| Shared tile palette assignments | No | No | Yes | No |
+| Per-cell attributes and VRAM bank 1 | No | No | No | Yes |
+| In-context lighting preview | DMG / SGB | DMG / SGB | Simulated | Source palettes |
+| Weather and map palette slots | No | No | No | Where supported |
+| Party Icon Editor | No | No | No | Yes |
+| Register or delete custom overworld sprites | Yes | No | Yes | No |
+| Outdoor sprite sets | Compatible source layout only | Compatible source layout only | Compatible source layout only | No |
+
+Unsupported write actions are disabled, and their handlers check the same module permissions.
+Block clearing (without renumbering) remains available even when blockset resizing is disabled.
+PokéRed-GBC lighting previews do not add a day/night cycle to the ROM.
+Third-party modules can opt into sprite set editing using `Features(edit_sprite_sets=True)` or supply their own `show_sprite_sets` hook.
+
+
 ## Features
 
 ### Map Editor

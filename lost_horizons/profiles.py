@@ -88,7 +88,14 @@ def grouped_map_engine(root):
 
 
 def map_creation_allowed(root):
-    return grouped_map_engine(root) and get_game(detect_profile(root)).FEATURES.create_maps
+    return get_game(detect_profile(root)).FEATURES.create_maps and grouped_map_engine(root)
+
+
+def map_operation_allowed(root, operation):
+    """Map registration changes require both a supported engine and its writer."""
+    game = get_game(detect_profile(root))
+    return (game.FEATURES.create_maps and grouped_map_engine(root)
+            and callable(getattr(game, operation, None)))
 
 
 def require_map_creation(root):

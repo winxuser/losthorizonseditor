@@ -24,7 +24,7 @@ from .map_palettes import (
     render,
 )
 from .palette_data import RGBPaletteSource, rgb_sources, sgb_palette_entries
-from .profiles import PROFILES, detect_profile, get_game, grouped_map_engine, map_creation_allowed
+from .profiles import PROFILES, detect_profile, get_game, grouped_map_engine, map_operation_allowed
 from .project_dialog import project_dialog
 from .source_io import asm_lines, write_resize
 from .theme import modal_grab, settings_menu
@@ -82,7 +82,8 @@ class App:
         ttk.Label(left, text="METATILES  /  select a block").pack(anchor="w")
         actions = ttk.Frame(left)
         actions.pack(fill="x")
-        self.creation_buttons = []
+        self.creation_buttons = {}
+        self.expansion_buttons = []
         for i, (label, fn) in enumerate([
             ("Add Block", lambda: self.add_block()),
             ("Delete", self.delete_block),
@@ -95,7 +96,9 @@ class App:
             button = ttk.Button(actions, text=label, command=fn)
             button.grid(row=i // 2, column=i % 2, sticky="ew", padx=2, pady=2)
             if label in ("New Map", "New Outdoor"):
-                self.creation_buttons.append(button)
+                self.creation_buttons["create_map_plan" if label == "New Map" else "region2_outdoor_plan"] = button
+            elif label == "Add Block":
+                self.expansion_buttons.append(button)
         for i in range(2):
             actions.columnconfigure(i, weight=1)
         self.capacity = tk.StringVar()
@@ -147,7 +150,10 @@ class App:
         bar = ttk.Frame(mid)
         bar.pack(fill="x", pady=5)
         for label, fn in [("Copy", self.copy), ("Paste", self.paste), ("Duplicate", self.duplicate)]:
-            ttk.Button(bar, text=label, command=fn).pack(side="left", padx=2)
+            button = ttk.Button(bar, text=label, command=fn)
+            button.pack(side="left", padx=2)
+            if label == "Duplicate":
+                self.expansion_buttons.append(button)
         ttk.Label(mid, text="PALETTE + ATTRIBUTES").pack(anchor="w")
         self.swatches = tk.Canvas(mid, width=320, height=96, bg=theme.PANEL, highlightthickness=0)
         self.swatches.pack()
@@ -223,13 +229,15 @@ class App:
 
     def setup(self):
         self.game = get_game(self.profile)
-        for button in self.creation_buttons:
-            button.configure(state="normal" if map_creation_allowed(self.root) else "disabled")
+        for operation, button in self.creation_buttons.items():
+            button.configure(state="normal" if map_operation_allowed(self.root, operation) else "disabled")
+        for button in self.expansion_buttons:
+            button.configure(state="normal" if self.game.FEATURES.resize_blocksets else "disabled")
         self.sgb_entries = sgb_palette_entries(self.root) if not self.game.FEATURES.edit_rgb else []
         self.legacy_button.configure(state="normal" if self.game.FEATURES.shared_tile_palettes else "disabled")
         self.rgb_button.configure(state="disabled" if not self.game.FEATURES.edit_rgb else "normal")
         self.slot_button.pack_forget()
-        if hasattr(self.game, "edit_map_palette_slots"):
+        if self.game.FEATURES.edit_rgb and callable(getattr(self.game, "edit_map_palette_slots", None)):
             self.slot_button.pack(fill="x", after=self.rgb_button)
         self.stage_combo["values"] = self.stage_choices()
         self.stage.set(self.stage_choices()[0])
@@ -402,8 +410,6 @@ class App:
             return
         try:
             self.tiles = [self.read_graphics_bank(bank) for bank in range(2)]
-            if not self.game.FEATURES.tile_attributes:
-                self.tiles[1] = []
             try:
                 self.collision = Collision(self.root, self.loaded)
             except(OSError, ValueError):
@@ -433,6 +439,8 @@ class App:
         return []
 
     def read_graphics_bank(self, bank):
+        if bank not in (0, 1) or (bank == 1 and not self.game.FEATURES.tile_attributes):
+            return []
         reader = getattr(self.game, "read_tileset_bank", None)
         if reader:
             return reader(self.root, self.loaded, bank)
@@ -468,7 +476,8 @@ class App:
         self.redraw()
 
     def edit_palette_slots(self):
-        if not self.doc or not hasattr(self.game, "edit_map_palette_slots"):
+        if (not self.doc or not self.game.FEATURES.edit_rgb
+                or not callable(getattr(self.game, "edit_map_palette_slots", None))):
             return
         root, name = self.root, self.loaded
         map_name = None if self.map_preview.get() == "Base tileset" else self.map_preview.get()
@@ -926,7 +935,9 @@ class App:
         k = self.block * 16 + self.cell
         t = self.tile if paint else self.doc.t[k]
         bank = self.bank if paint else (self.doc.a[k] >> 3) & 1
-        if t >= 96 or t >= len(self.tiles[bank]):
+        if not self.game.FEATURES.tile_attributes:
+            bank = 0
+        if not 0 <= bank < len(self.tiles) or not 0 <= t < min(96, len(self.tiles[bank])):
             messagebox.showwarning("Unavailable tile", "Select valid graphics first.")
             return
 
@@ -953,7 +964,8 @@ class App:
 
         def fn():
             self.doc.t[k:k + 16] = self.clip[1]
-            self.doc.a[k:k + 16] = self.clip[2]
+            if self.game.FEATURES.tile_attributes:
+                self.doc.a[k:k + 16] = self.clip[2]
         self.doc.change(fn)
         self.redraw()
 
@@ -1059,7 +1071,7 @@ class App:
             messagebox.showerror("Usage failed", str(e))
 
     def new_outdoor(self):
-        if not map_creation_allowed(self.root):
+        if not map_operation_allowed(self.root, "region2_outdoor_plan"):
             return
         if not grouped_map_engine(self.root):
             messagebox.showinfo("New outdoor map", "Outdoor creation is not supported for this map engine yet.")
@@ -1162,7 +1174,7 @@ class App:
         modal_grab(win)
 
     def new_map(self):
-        if not map_creation_allowed(self.root):
+        if not map_operation_allowed(self.root, "create_map_plan"):
             return
         if not self.doc:
             return
@@ -1273,6 +1285,8 @@ class App:
             if self.doc.state() != self.doc.saved:
                 old = len(self.doc.saved[0]) // 16
                 new = len(self.doc.t) // 16
+                if new != old and not self.game.FEATURES.resize_blocksets:
+                    raise ValueError("Blockset resizing is not supported by this engine.")
                 if new < old:
                     refs = self.block_references(range(new, old))
                     if refs:
@@ -1346,6 +1360,8 @@ class TilesetEditor(App):
         if not self.doc:
             return
         bank, tile = self.bank, self.tile
+        if bank not in (0, 1) or (bank and not self.game.FEATURES.tile_attributes):
+            return
         path = self.root / "gfx/tilesets" / (self.loaded + ("_bank1" if bank else "") + ".png")
         source_tile = tile
         try:

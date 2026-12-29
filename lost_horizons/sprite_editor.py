@@ -99,13 +99,14 @@ class SpriteEditor:
         w.minsize(700, 480)
         bar = theme.WrappingToolbar(w)
         bar.pack(fill="x")
+        sets_available = self.sprite_sets_available()
         for label, action in (
             ("Editors", self.close), ("Save all", self.save),
             ("Undo", lambda: self.history(False)), ("Redo", lambda: self.history(True)),
             ("Import PNG", self.import_png), ("Export PNG", self.export_png), ("In-Context Preview", self.in_context_preview),
             ("Clean backups…", lambda: clean_backups(self.root, self.w, self.status)), ("Sprite Sets", self.sprite_sets)
         ):
-            enabled = label != "Sprite Sets" or self.profile != "attributes"
+            enabled = label != "Sprite Sets" or sets_available
             ttk.Button(bar, text=label, command=action,
                        state="normal" if enabled else "disabled")
         tools = theme.WrappingToolbar(w)
@@ -229,7 +230,20 @@ class SpriteEditor:
         else:
             self.status.set("No recognised sprite PNGs found in this project.")
 
+    def sprite_sets_available(self):
+        if callable(getattr(self.game, "show_sprite_sets", None)):
+            return True
+        if not self.game.FEATURES.edit_sprite_sets:
+            return False
+        try:
+            OutdoorSpriteSets(self.root)
+        except (OSError, ValueError, KeyError, IndexError):
+            return False
+        return True
+
     def sprite_sets(self):
+        if not self.sprite_sets_available():
+            return
         custom_sets = getattr(self.game, "show_sprite_sets", None)
         if custom_sets:
             try:
@@ -319,7 +333,7 @@ class SpriteEditor:
         select_map()
 
     def delete_sprite(self):
-        if self.path is None:
+        if not self.game.FEATURES.edit_overworld_sprites or self.path is None:
             return
         try:
             remove = getattr(self.game, "delete_sprite", None)
@@ -352,7 +366,7 @@ class SpriteEditor:
             messagebox.showerror("Delete sprite", str(exc), parent=self.w)
 
     def create_sprite(self):
-        if not self.allow():
+        if not self.game.FEATURES.edit_overworld_sprites or not self.allow():
             return
         name = simpledialog.askstring("New overworld sprite", "Sprite name (e.g. village_guard):", parent=self.w)
         if not name:

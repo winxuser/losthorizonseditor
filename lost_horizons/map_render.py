@@ -15,12 +15,13 @@ def warp_preview(root, name, entry, profile, stage, *, context_preview=False, we
     game = get_game(profile)
     doc = Doc(tuple(base.with_suffix(ext) for ext in game.FEATURES.blockset_extensions))
     reader = getattr(game, "read_tileset_bank", None)
-    if reader:
-        tiles = [reader(root, ts, bank) for bank in range(2)]
-    else:
-        paths = [root / "gfx/tilesets" / (ts + suffix + ".png")
-                 for suffix in ("", "_bank1")]
-        tiles = [source_tiles(p) if p.exists() else [] for p in paths]
+    tiles = [[], []]
+    for bank in range(2 if game.FEATURES.tile_attributes else 1):
+        if reader:
+            tiles[bank] = reader(root, ts, bank)
+        else:
+            png = root / "gfx/tilesets" / (ts + ("_bank1" if bank else "") + ".png")
+            tiles[bank] = source_tiles(png) if png.exists() else []
     colors = [DMG] * 8
     attrs = []
     try:

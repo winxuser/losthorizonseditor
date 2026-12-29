@@ -11,7 +11,7 @@ from ...features import Features
 from ...profiles import matches_gbc as matches
 
 FEATURES = Features(edit_overworld_sprites=True, edit_rgb=True, shared_tile_palettes=True,
-                    town_map_extra_palette_tile=5)
+                    town_map_extra_palette_tile=5, edit_sprite_sets=True)
 
 
 def sprite_graphics_generation(root, path):

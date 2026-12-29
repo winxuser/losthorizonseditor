@@ -14,6 +14,7 @@ class Features:
     raw_town_map: bool = False
     town_map_extra_palette_tile: int | None = None
     extra_sprite_folders: tuple[str, ...] = ()
+    edit_sprite_sets: bool = False
 
     @property
     def tile_attributes(self):

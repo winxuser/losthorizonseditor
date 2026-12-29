@@ -348,6 +348,8 @@ class PaletteEditor:
         self.draw()
 
     def apply(self):
+        if not self.editable:
+            return
         doc = self.current()
         if not doc:
             return
@@ -363,6 +365,8 @@ class PaletteEditor:
         self.modify(values)
 
     def pick(self):
+        if not self.editable:
+            return
         doc = self.current()
         if not doc:
             return
@@ -387,6 +391,8 @@ class PaletteEditor:
             self.modify([doc.original[i] for i in doc.groups[self.group]])
 
     def history(self, redo):
+        if not self.editable:
+            return
         source,target=(self.redo,self.undo) if redo else (self.undo,self.redo)
         if not source:
             return

@@ -27,7 +27,7 @@ from .map_data import (
     validate_event_choices,
 )
 from .map_render import warp_preview
-from .profiles import get_game, map_creation_allowed
+from .profiles import get_game, map_operation_allowed
 from .source_io import write_resize
 from .theme import modal_grab, settings_menu
 from .tilesets import Doc, browser_index, browser_layout, walk_edge
@@ -82,12 +82,14 @@ class MapEditor:
             preview,
             text="Duplicate map",
             command=self.duplicate_dialog,
-            state="normal" if map_creation_allowed(app.root) else "disabled"
+            state="normal" if map_operation_allowed(app.root, "duplicate_map_plan") else "disabled"
         ).pack(side="left", padx=4)
-        ttk.Button(preview, text="Delete map", command=self.delete_map_dialog).pack(side="left", padx=4)
+        ttk.Button(preview, text="Delete map", command=self.delete_map_dialog,
+                   state="normal" if map_operation_allowed(app.root, "delete_map_plan") else "disabled"
+                   ).pack(side="left", padx=4)
         self.stage = tk.StringVar(value=app.stage.get())
         self.weather = tk.StringVar(value=app.weather.get())
-        ttk.Label(preview, text="Time of day").pack(side="left", padx=4)
+        ttk.Label(preview, text="Preview palette" if not app.game.FEATURES.edit_rgb else "Time of day").pack(side="left", padx=4)
         st = ttk.Combobox(
             preview,
             textvariable=self.stage,
@@ -104,7 +106,7 @@ class MapEditor:
                                        state="readonly", width=23)
             weather_box.pack(side="left", padx=4)
             weather_box.bind("<<ComboboxSelected>>", lambda e: self.refresh_palette())
-        if hasattr(app.game, "edit_map_palette_slots"):
+        if app.game.FEATURES.edit_rgb and callable(getattr(app.game, "edit_map_palette_slots", None)):
             ttk.Button(preview, text="Palette slots…", command=self.edit_palette_slots).pack(side="left", padx=4)
         self.palette_info = tk.StringVar()
         if choices:
@@ -214,7 +216,7 @@ class MapEditor:
         modal_grab(self.win)
 
     def duplicate_dialog(self):
-        if not map_creation_allowed(self.app.root):
+        if not map_operation_allowed(self.app.root, "duplicate_map_plan"):
             return
         if not self.save():
             return
@@ -316,6 +318,8 @@ class MapEditor:
         modal_grab(self.win)
 
     def delete_map_dialog(self):
+        if not map_operation_allowed(self.app.root, "delete_map_plan"):
+            return
         if not self.save():
             return
         root = self.app.root
@@ -1154,7 +1158,8 @@ class MapEditor:
             self.update_info()
 
     def edit_palette_slots(self):
-        if not self.loaded:
+        if (not self.loaded or not self.app.game.FEATURES.edit_rgb
+                or not callable(getattr(self.app.game, "edit_map_palette_slots", None))):
             return
         try:
             def changed():

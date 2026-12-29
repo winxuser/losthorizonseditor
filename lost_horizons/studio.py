@@ -74,9 +74,13 @@ def launch_studio():
             continue
         window = tk.Toplevel(w)
         w.withdraw()
-        custom_editor = getattr(get_game(profile), "open_project_editor", None)
+        game = get_game(profile)
+        custom_editor = getattr(game, "open_project_editor", None)
+        extra_names = {name for name, _ in getattr(game, "EXTRA_EDITORS", ())}
         try:
-            editor = custom_editor(selected, window, root) if custom_editor else None
+            editor = (custom_editor(selected, window, root)
+                      if custom_editor and selected in ({"map", "tileset", "sprites", "palette", "town"} | extra_names)
+                      else None)
         except (OSError, ValueError, KeyError) as exc:
             messagebox.showerror("Open editor", str(exc), parent=window)
             window.destroy()
@@ -103,8 +107,13 @@ def launch_studio():
                 window.destroy()
                 w.deiconify()
                 continue
-        else:
+        elif selected == "sprites":
             editor = SpriteEditor(window, root)
+        else:
+            messagebox.showerror("Open editor", "This editor is unavailable for the selected game.", parent=window)
+            window.destroy()
+            w.deiconify()
+            continue
         if window.winfo_exists():
             w.wait_window(window)
         choice = (editor.root, detect_profile(editor.root))
