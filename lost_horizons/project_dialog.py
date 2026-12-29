@@ -4,35 +4,13 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from .profiles import PROFILES, detect_profile, get_game, installed_adapters
+from .profiles import PROFILES, detect_profile, installed_adapters
+from .workspace import validate_source_folder
 from .theme import modal_grab, settings_dialog
 
 
 # Remember the last valid folder for each game during this session.
 project_folders = {}
-
-
-def validate_source_folder(folder, profile):
-    if not folder.is_dir():
-        raise ValueError("Select an existing disassembly folder.")
-    validate = getattr(get_game(profile), "validate_folder", None)
-    if validate:
-        detected = detect_profile(folder)
-        if detected != profile:
-            raise ValueError(f"Choose the source folder for {PROFILES[profile]}.")
-        validate(folder)
-        return
-    required = ("constants/map_constants.asm", "gfx/blocksets", "gfx/tilesets",
-                "data/maps/headers", "maps")
-    missing = [name for name in required if not (folder / name).exists()]
-    if missing or not any((folder / "gfx/blocksets").glob("*.bst")):
-        raise ValueError("Select the root of a source disassembly, not a ROM file or subfolder.\n"
-                         + ("Missing: " + ", ".join(missing) if missing else "No blocksets found."))
-    detected = detect_profile(folder)
-    if detected != profile:
-        raise ValueError(f"Selected game: {PROFILES[profile]}\n"
-                         f"Detected project: {PROFILES[detected]}\n"
-                         "Choose the correct folder or go back and change the game.")
 
 
 def project_dialog(parent, root):

@@ -1,0 +1,3 @@
+# Qt Widgets only; WebEngine and other Qt add-ons are not needed.
+PySide6-Essentials>=6.8,<7
+Pillow>=10

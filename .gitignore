@@ -7,3 +7,6 @@ preview_locations.txt
 # Packaged application builds
 /build/
 /dist/
+
+# Local Qt development environment
+/.venv-qt/

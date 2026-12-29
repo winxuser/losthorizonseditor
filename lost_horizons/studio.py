@@ -19,6 +19,7 @@ from .theme import (
     settings_menu,
 )
 from .town_map import TownMapEditor
+from .workspace import editor_entries, validate_source_folder
 
 
 def editor_dialog(w, root, profile):
@@ -34,31 +35,81 @@ def editor_dialog(w, root, profile):
         result.append(name)
         win.destroy()
 
-    game = get_game(profile)
-    features = game.FEATURES
-    supported = getattr(game, "SUPPORTED_EDITORS", None)
-    for name, label, enabled in (
-        ("map", "Map Editor", True),
-        ("tileset", "Tileset Editor", True),
-        ("sprites", "Sprite Editor", True),
-        ("palette", "Palette Editor" if features.edit_rgb else "Palette Editor (read-only colours)", True),
-        ("town", "Town Map Editor (Nihon)" if features.raw_town_map else "Town Map Editor", True),
-        *((name, label, True) for name, label in getattr(game, "EXTRA_EDITORS", ())),
-        ("encounters", "Wild Encounters", features.wild_encounters and ((root / "data/wild/grass_water.asm").is_file() or profile == "spaceworld_97")),
-        ("capacity", "Engine Capacity", True),
-        ("project", "Back to game selection", True)
-    ):
-        if name == "encounters" and not enabled:
-            continue
-        if supported is not None and name not in supported and name not in ("project", "capacity"):
-            continue
-        ttk.Button(win, text=label, command=lambda name=name: select(name),
-                   state="normal" if enabled else "disabled").pack(fill="x", padx=24, pady=5)
+    for entry in editor_entries(root, profile):
+        ttk.Button(win, text=entry.label, command=lambda key=entry.key: select(key)).pack(
+            fill="x", padx=24, pady=5)
+    ttk.Button(win, text="Back to game selection", command=lambda: select("project")).pack(
+        fill="x", padx=24, pady=5)
     ttk.Button(win, text="Settings", command=lambda: settings_dialog(win)).pack(pady=5)
     ttk.Button(win, text="Exit", command=win.destroy).pack(pady=12)
     modal_grab(win)
     w.wait_window(win)
     return result[0] if result else None
+
+
+def run_editor(w, root, profile, selected):
+    """Open one existing editor and wait for its window to close."""
+    window = tk.Toplevel(w)
+    w.withdraw()
+    try:
+        game = get_game(profile)
+        custom = getattr(game, "open_project_editor", None)
+        extra_names = {key for key, _ in getattr(game, "EXTRA_EDITORS", ())}
+        editor = (custom(selected, window, root)
+                  if custom and selected in ({"map", "tileset", "sprites", "palette", "town"} | extra_names)
+                  else None)
+        if editor is None:
+            if selected == "map":
+                window.withdraw()
+                editor = App(window, root)
+                map_editor = editor.map_editor(standalone=True)
+                if map_editor:
+                    w.wait_window(map_editor.win)
+                if window.winfo_exists():
+                    window.destroy()
+            elif selected == "tileset":
+                editor = TilesetEditor(window, root)
+            elif selected == "palette":
+                editor = PaletteEditor(window, root)
+            elif selected == "town":
+                editor = TownMapEditor(window, root)
+            elif selected == "capacity":
+                from .capacity_dialog import CapacityWindow
+                editor = CapacityWindow(window, root)
+            elif selected == "encounters":
+                from .encounters import EncounterEditor
+                editor = EncounterEditor(window, root)
+            elif selected == "sprites":
+                editor = SpriteEditor(window, root)
+            else:
+                raise ValueError("This editor is unavailable for the selected game.")
+        if window.winfo_exists():
+            w.wait_window(window)
+        return Path(editor.root)
+    except (OSError, ValueError, KeyError) as exc:
+        messagebox.showerror("Open editor", str(exc), parent=w)
+        return root
+    finally:
+        if window.winfo_exists():
+            window.destroy()
+
+
+def launch_single_editor(root, profile, selected, theme=None):
+    """Separate-process bridge used by the Qt workspace during migration."""
+    root = Path(root).resolve()
+    validate_source_folder(root, profile)
+    if selected not in {entry.key for entry in editor_entries(root, profile)}:
+        raise ValueError("This editor is unavailable for the selected game.")
+    w = tk.Tk()
+    w.withdraw()
+    preferences.update(load_settings())
+    if theme in ("light", "dark"):
+        preferences["theme"] = theme
+    apply_theme(w, preferences["theme"])
+    try:
+        run_editor(w, root, profile, selected)
+    finally:
+        w.destroy()
 
 
 def launch_studio():
@@ -79,62 +130,7 @@ def launch_studio():
         if selected == "project":
             choice = project_dialog(w, root) or (root, profile)
             continue
-        window = tk.Toplevel(w)
-        w.withdraw()
-        game = get_game(profile)
-        custom_editor = getattr(game, "open_project_editor", None)
-        extra_names = {name for name, _ in getattr(game, "EXTRA_EDITORS", ())}
-        try:
-            editor = (custom_editor(selected, window, root)
-                      if custom_editor and selected in ({"map", "tileset", "sprites", "palette", "town"} | extra_names)
-                      else None)
-        except (OSError, ValueError, KeyError) as exc:
-            messagebox.showerror("Open editor", str(exc), parent=window)
-            window.destroy()
-            w.deiconify()
-            continue
-        if editor is not None:
-            w.wait_window(window)
-        elif selected == "map":
-            window.withdraw()
-            editor = App(window, root)
-            map_editor = editor.map_editor(standalone=True)
-            if map_editor:
-                w.wait_window(map_editor.win)
-            window.destroy()
-        elif selected == "tileset":
-            editor = TilesetEditor(window, root)
-        elif selected == "palette":
-            editor = PaletteEditor(window, root)
-        elif selected == "town":
-            try:
-                editor = TownMapEditor(window, root)
-            except (OSError, ValueError) as exc:
-                messagebox.showerror("Town Map Editor", str(exc), parent=window)
-                window.destroy()
-                w.deiconify()
-                continue
-        elif selected == "capacity":
-            from .capacity_dialog import CapacityWindow
-            editor = CapacityWindow(window, root)
-        elif selected == "encounters":
-            from .encounters import EncounterEditor
-            try:
-                editor = EncounterEditor(window, root)
-            except (OSError, ValueError) as exc:
-                messagebox.showerror("Wild Encounters", str(exc), parent=window)
-                window.destroy()
-                w.deiconify()
-                continue
-        elif selected == "sprites":
-            editor = SpriteEditor(window, root)
-        else:
-            messagebox.showerror("Open editor", "This editor is unavailable for the selected game.", parent=window)
-            window.destroy()
-            w.deiconify()
-            continue
-        if window.winfo_exists():
-            w.wait_window(window)
-        choice = (editor.root, detect_profile(editor.root))
+        root = run_editor(w, root, profile, selected)
+        choice = (root, detect_profile(root))
         w.deiconify()
     w.destroy()

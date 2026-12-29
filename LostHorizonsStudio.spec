@@ -19,7 +19,7 @@ analysis = Analysis(
                                                                for game in excluded_games))
         if (root / "lost_horizons/games").is_dir() else []
     ),
-    excludes=excluded_games,
+    excludes=excluded_games + ["PySide6", "lost_horizons.qt_workspace"],
     # Keep discovery file-based and allow users to remove optional adapters.
     module_collection_mode={games: "py"},
 )

@@ -298,3 +298,35 @@ No Pokémon ROM files are distributed with this toolkit. Users must supply their
 ---
 
 **Created by a ROM hacker, for ROM hackers.**
+
+## Experimental Qt workspace
+
+The next-generation desktop interface is being developed alongside the existing
+Tkinter toolkit. The source formats, parsers, game adapters and editor permissions
+are shared; no disassembly conversion is required.
+
+From a source checkout (Python 3.10 or later with Tk available):
+
+```sh
+python3 -m venv .venv-qt
+.venv-qt/bin/python -m pip install -r requirements-qt.txt
+.venv-qt/bin/python lost_horizons_editor.py --qt
+```
+
+On Windows, use `.venv-qt\Scripts\python.exe` in place of
+`.venv-qt/bin/python`. You may also pass the source folder after `--qt`.
+
+The preview includes a dockable project explorer, recent project folders, native
+overview and engine capacity tabs, background source scans, and persistent
+light/dark themes and window layout. It only lists editors supported by the
+selected installed game module. The existing map, tileset, sprite, palette,
+town map, encounter and module-specific editors open in separate Tkinter
+windows for now. Only one such editor can be open at a time to avoid conflicting
+source edits. Close that editor before switching projects or exiting the workspace.
+Capacity displays saved source only; open an RGBDS link map to inspect reported
+bank usage.
+
+The normal command `python3 lost_horizons_editor.py` still opens the original
+interface. Existing Windows/Linux release packaging is unchanged and excludes the
+experimental Qt frontend. Qt packaging and individual native editor migrations
+will follow after the workspace is tested.
