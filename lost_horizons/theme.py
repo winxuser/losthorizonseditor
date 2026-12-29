@@ -166,9 +166,12 @@ def settings_dialog(parent):
         previous.grab_set()
 
 
-def settings_menu(window):
+def settings_menu(window, root=None):
     menu = tk.Menu(window, tearoff=False)
     menu.add_command(label="Settings", command=lambda: settings_dialog(window))
+    if root is not None:
+        from .capacity_dialog import open_capacity
+        menu.add_command(label="Engine Capacity", command=lambda: open_capacity(window, root() if callable(root) else root))
     window.configure(menu=menu)
     window.bind("<Control-comma>", lambda _: settings_dialog(window))
 

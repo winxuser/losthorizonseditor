@@ -179,7 +179,7 @@ class PartyIconEditor:
         w.title("Lost Horizons | Party Icon Editor")
         w.geometry("1020x720")
         w.minsize(780, 600)
-        settings_menu(w)
+        settings_menu(w, root)
         bar = WrappingToolbar(w)
         bar.pack(fill="x")
         for title, action in (

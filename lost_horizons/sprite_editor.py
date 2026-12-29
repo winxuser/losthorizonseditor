@@ -93,7 +93,7 @@ class SpriteEditor:
         self.palettes.update(self.overworld_choices)
         if self.palette_source_error:
             self.assignment_status.set(self.palette_source_error)
-        settings_menu(w)
+        settings_menu(w, root)
         w.title("Lost Horizons | Sprite Editor v0.0.29")
         w.geometry("1100x760")
         w.minsize(700, 480)

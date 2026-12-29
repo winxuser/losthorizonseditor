@@ -26,7 +26,7 @@ class SpaceWorldEditor:
         self.undo, self.redo = [], []
         w.title("Lost Horizons | Space World 97 " + ("Map Editor" if mode == "map" else "Tileset Editor"))
         w.geometry("1150x760")
-        settings_menu(w)
+        settings_menu(w, root)
         bar = ttk.Frame(w,padding=6)
         bar.pack(fill="x")
         actions = [("Editors",self.close),("Save",self.save),("Undo",lambda:self.history(False)),
@@ -151,7 +151,7 @@ class SpaceWorldEditor:
                 sheet.paste(tile_image(self.graphics,i,colors).resize((16,16),Image.Resampling.NEAREST),(i%16*16,i//16*16))
             self.image(self.sheet,sheet)
             self.sheet.create_rectangle(self.tile%16*16,self.tile//16*16,self.tile%16*16+15,self.tile//16*16+15,outline="#e5a942",width=2)
-            extra=f"Block {self.index:02X} | Tile {self.tile:02X} | {n} blocks"
+            extra=f"Block {self.index:02X} | Tile {self.tile:02X} | {n}/256 allocated blocks"
         self.status.set(f"{self.current} — {self.ts.name} | {extra}" + (" | Unsaved" if self.dirty() else ""))
 
     @staticmethod

@@ -206,7 +206,7 @@ class TownMapEditor:
         self.graphics = [im.resize((24,24), Image.Resampling.NEAREST)
                          for im in town_map_graphics(root, self.profile)]
         self.images=[ImageTk.PhotoImage(im) for im in self.graphics]
-        settings_menu(w)
+        settings_menu(w, root)
         w.title("Lost Horizons | Town Map Editor v0.0.29" + (" | Nihon" if self.profile == "attributes" else ""))
         w.geometry("1000x720")
         toolbar=ttk.Frame(w,padding=6)

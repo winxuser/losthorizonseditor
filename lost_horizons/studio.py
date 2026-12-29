@@ -45,11 +45,12 @@ def editor_dialog(w, root, profile):
         ("town", "Town Map Editor (Nihon)" if features.raw_town_map else "Town Map Editor", True),
         *((name, label, True) for name, label in getattr(game, "EXTRA_EDITORS", ())),
         ("encounters", "Wild Encounters", features.wild_encounters and ((root / "data/wild/grass_water.asm").is_file() or profile == "spaceworld_97")),
+        ("capacity", "Engine Capacity", True),
         ("project", "Back to game selection", True)
     ):
         if name == "encounters" and not enabled:
             continue
-        if supported is not None and name not in supported and name != "project":
+        if supported is not None and name not in supported and name not in ("project", "capacity"):
             continue
         ttk.Button(win, text=label, command=lambda name=name: select(name),
                    state="normal" if enabled else "disabled").pack(fill="x", padx=24, pady=5)
@@ -113,6 +114,9 @@ def launch_studio():
                 window.destroy()
                 w.deiconify()
                 continue
+        elif selected == "capacity":
+            from .capacity_dialog import CapacityWindow
+            editor = CapacityWindow(window, root)
         elif selected == "encounters":
             from .encounters import EncounterEditor
             try:

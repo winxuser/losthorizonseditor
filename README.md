@@ -61,6 +61,15 @@ The optional `spaceworld_97` game module reads the prototype source layout direc
 
 Map creation, resizing, connection changes, sprite registration, destructive unused-asset cleanup, and engine-specific features not supported by the prototype remain unavailable. The usage report is read-only because script references and shared graphics must also be considered. These are initial source-level features; check your changes by rebuilding and testing in an emulator.
 
+## Engine Capacity
+
+Open **Engine Capacity** from the editor picker or the menu in an editor.
+The dashboard scans saved assembly constants and source graphics. It reports registered species, map groups, tilesets, moves, base items, trainers, sprites, types, palettes, encounter widths, metatiles and stored tiles. Candidate IDs are not automatically safe to reuse; the Pokémon inventory cross-checks empty constant indexes with zero Pokédex mappings and excludes named reserved indexes.
+
+A ceiling always has a stated basis. For example, recognised Red/Blue and PokéRed-GBC tileset-header arithmetic addresses 32 IDs, while Yellow addresses 64; the widened Lost Horizons loader accepts byte-sized IDs without that intermediate overflow. These are loader ceilings, not guarantees that all auxiliary tables or the current ROM bank can grow. Unrecognised or conditional source without a resolved configuration reports an unknown ceiling. Select an RGBDS `.map` link report to view its recorded memory usage; rebuild to refresh those figures.
+
+The manager is read-only. Pokémon registration and new allocation workflows will be implemented separately, with validation of related engine tables.
+
 ## Features
 
 ### Wild Encounters

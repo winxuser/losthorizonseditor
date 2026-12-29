@@ -20,7 +20,7 @@ class PaletteWindow:
         self.index=0
         w.title("Space World 97 | SGB Palette Editor")
         w.geometry("600x340")
-        settings_menu(w)
+        settings_menu(w, root)
         ttk.Button(w,text="Editors",command=self.close).pack(anchor="w",padx=8,pady=4)
         self.names=[f"{i:02X} | {row[0]}" for i,row in enumerate(self.rows)]
         self.box=ttk.Combobox(w,textvariable=self.name,values=self.names,state="readonly")
@@ -143,7 +143,7 @@ class TownWindow:
         self.tile=1
         self.move=tk.BooleanVar(value=False)
         w.title("Space World 97 | Town Map Editor")
-        settings_menu(w)
+        settings_menu(w, root)
         bar=ttk.Frame(w,padding=6)
         bar.pack(fill="x")
         ttk.Button(bar,text="Editors",command=self.close).pack(side="left")

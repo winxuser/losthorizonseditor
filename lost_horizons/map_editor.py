@@ -58,7 +58,7 @@ class MapEditor:
         self.win.geometry("1100x760")
         if not standalone:
             self.win.transient(app.w)
-        settings_menu(self.win)
+        settings_menu(self.win, lambda: self.app.root)
         top = ttk.Frame(self.win)
         top.pack(fill="x")
         self.name = tk.StringVar(value=app.map_preview.get() if app.map_preview.get() in catalog else next((n for n in catalog if catalog[n][3] == app.loaded), next(iter(catalog))))

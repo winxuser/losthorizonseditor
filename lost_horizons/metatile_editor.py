@@ -57,7 +57,7 @@ class App:
         w.title("Lost Horizons | Metatile Studio v0.0.29")
         w.geometry("1250x800")
         w.minsize(1050, 650)
-        settings_menu(w)
+        settings_menu(w, lambda: self.root)
         top = ttk.Frame(w, padding=8)
         top.pack(fill="x")
         ttk.Label(top, text="TILESET EDITOR" if isinstance(self, TilesetEditor) else "METATILE STUDIO", font=("TkDefaultFont", 16, "bold")).pack(side="left", padx=8)
@@ -806,7 +806,7 @@ class App:
         self.title.set(f"BLOCK {self.block:02X} | CELL {self.cell:X} | TILE {self.doc.t[k]:02X}\nBANK {(self.doc.a[k]>>3)&1} | {getattr(self, 'slot_labels', LABELS)[self.doc.a[k]&7]} | ATTR {self.doc.a[k]:02X}")
         if not self.game.FEATURES.tile_attributes:
             self.title.set(f"BLOCK {self.block:02X} | CELL {self.cell:X} | TILE {self.doc.t[k]:02X}\n" + ("Shared tile palette" if self.game.FEATURES.shared_tile_palettes else "DMG / SGB preview"))
-        self.status.set(f"{self.loaded} | {len(self.doc.t)//16} blocks | {'Unsaved' if self.doc.state()!=self.doc.saved else 'Saved'} | {self.source}")
+        self.status.set(f"{self.loaded} | {len(self.doc.t)//16}/256 allocated blocks | {'Unsaved' if self.doc.state()!=self.doc.saved else 'Saved'} | {self.source}")
 
     def draw_banks(self):
         if not self.doc:
@@ -817,6 +817,7 @@ class App:
             c.delete("all")
             if b and not self.game.FEATURES.tile_attributes:
                 continue
+            self.bank_labels[b].configure(text=f"VRAM BANK {b}   |   {len(self.tiles[b])}/96 preview tiles")
             for i in range(96):
                 x = i % 16 * 20
                 y = i // 16 * 20

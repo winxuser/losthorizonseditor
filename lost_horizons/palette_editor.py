@@ -35,7 +35,7 @@ class PaletteEditor:
         self.gallery_images = []
         self.preview_name = tk.StringVar(value="")
         self.image = None
-        settings_menu(w)
+        settings_menu(w, root)
         w.title("Lost Horizons | Palette Editor v0.0.29")
         w.geometry("900x650")
         w.minsize(650, 460)
@@ -268,9 +268,9 @@ class PaletteEditor:
         self.draw_preview()
         if self.editable:
             count = sum(d.colors != d.original for d, _ in self.docs)
-            self.status.set(f"{count} modified source file(s). Shared palette colours affect every reference. RGB range: 0–31.")
+            self.status.set(f"{len(doc.groups)} source palettes | {count} modified source file(s). Shared colours affect every reference. RGB range: 0–31.")
         else:
-            self.status.set("Read-only palette colours. Change supported in-game assignments in the Sprite Editor.")
+            self.status.set(f"{len(doc.groups)} source palettes | Read-only colours. Change supported in-game assignments in the Sprite Editor.")
 
     def draw_preview(self):
         doc = self.current()

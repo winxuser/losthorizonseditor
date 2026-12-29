@@ -265,7 +265,7 @@ class EncounterEditor:
         self.status = tk.StringVar()
         w.title("Lost Horizons | Wild Encounters")
         w.geometry("850x700")
-        settings_menu(w)
+        settings_menu(w, root)
         bar = ttk.Frame(w, padding=8)
         bar.pack(fill="x")
         ttk.Button(bar, text="Editors", command=self.close).pack(side="left")
@@ -360,6 +360,7 @@ class EncounterEditor:
             self.rates.append(v)
             ttk.Entry(self.panel, textvariable=v, width=18).grid(row=i,column=1,sticky="w")
         self.rows = self.source.rows(self.section)
+        self.status.set(self.status.get() + (f" — {self.source.slots} slots per Gold/Silver build ({len(self.rows)} source rows)" if self.source.spaceworld else f" — {len(self.rows)}/{self.source.slots} source slots (conditional rows may differ by build)"))
         if not self.rows:
             ttk.Label(self.panel, text="Set a nonzero rate and save to initialise slots for an empty Gen I section.").grid(row=3,column=0,columnspan=3,sticky="w")
         base = len(self.rates)+2
