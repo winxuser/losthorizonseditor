@@ -36,6 +36,7 @@ def editor_dialog(w, root, profile):
 
     game = get_game(profile)
     features = game.FEATURES
+    supported = getattr(game, "SUPPORTED_EDITORS", None)
     for name, label, enabled in (
         ("map", "Map Editor", True),
         ("tileset", "Tileset Editor", True),
@@ -43,8 +44,13 @@ def editor_dialog(w, root, profile):
         ("palette", "Palette Editor" if features.edit_rgb else "Palette Editor (read-only colours)", True),
         ("town", "Town Map Editor (Nihon)" if features.raw_town_map else "Town Map Editor", True),
         *((name, label, True) for name, label in getattr(game, "EXTRA_EDITORS", ())),
+        ("encounters", "Wild Encounters", features.wild_encounters and ((root / "data/wild/grass_water.asm").is_file() or profile == "spaceworld_97")),
         ("project", "Back to game selection", True)
     ):
+        if name == "encounters" and not enabled:
+            continue
+        if supported is not None and name not in supported and name != "project":
+            continue
         ttk.Button(win, text=label, command=lambda name=name: select(name),
                    state="normal" if enabled else "disabled").pack(fill="x", padx=24, pady=5)
     ttk.Button(win, text="Settings", command=lambda: settings_dialog(win)).pack(pady=5)
@@ -104,6 +110,15 @@ def launch_studio():
                 editor = TownMapEditor(window, root)
             except (OSError, ValueError) as exc:
                 messagebox.showerror("Town Map Editor", str(exc), parent=window)
+                window.destroy()
+                w.deiconify()
+                continue
+        elif selected == "encounters":
+            from .encounters import EncounterEditor
+            try:
+                editor = EncounterEditor(window, root)
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Wild Encounters", str(exc), parent=window)
                 window.destroy()
                 w.deiconify()
                 continue

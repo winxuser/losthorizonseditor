@@ -1010,8 +1010,12 @@ class SpriteEditor:
         palette = self.assigned.get()
         window = tk.Toplevel(self.w)
         window.transient(self.w)
-        editor = PaletteEditor(window, self.root)
-        editor.focus_sprite(selected, palette)
+        custom = getattr(self.game, "open_project_editor", None)
+        editor = custom("palette", window, self.root) if custom else None
+        if editor is None:
+            editor = PaletteEditor(window, self.root)
+        if hasattr(editor, "focus_sprite"):
+            editor.focus_sprite(selected, palette)
         modal_grab(window)
         self.w.wait_window(window)
         self.palette_source_error = ""

@@ -26,7 +26,7 @@ from ...tilesets import TILESET_IDS
 from ...features import Features
 from ...profiles import matches_attributes as matches
 
-FEATURES = Features(blockset_extensions=(".bst", ".attr"), edit_rgb=True,
+FEATURES = Features(wild_encounters=True, blockset_extensions=(".bst", ".attr"), edit_rgb=True,
                     resize_blocksets=True, create_maps=True, raw_town_map=True,
                     town_map_extra_palette_tile=0x65)
 

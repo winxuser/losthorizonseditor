@@ -8,6 +8,7 @@ from .source_io import asm_lines
 
 # Stable IDs and display names for the built-in game formats.
 BUILTIN_PROFILES = {
+    "spaceworld_97": ("spaceworld_97", "Pokémon Gold / Silver — Space World 1997"),
     "vanilla": ("vanilla", "Pokémon Red / Blue"),
     "pokemon_yellow": ("yellow", "Pokémon Yellow"),
     "pokered_gbc": ("gbc", "PokéRed-GBC"),
@@ -32,6 +33,11 @@ def installed_adapters():
 
 def get_game(profile):
     return installed_adapters()[profile]
+
+
+def matches_spaceworld97(root):
+    path = root / "Makefile"
+    return path.is_file() and "pokegold-spaceworld.gb" in path.read_text(errors="replace")
 
 
 def matches_vanilla(root):
@@ -59,6 +65,7 @@ def detect_profile(root):
     adapters = installed_adapters()
     builtin_labels = dict(BUILTIN_PROFILES.values())
     builtin_detectors = (
+        ("spaceworld_97", matches_spaceworld97),
         ("attributes", matches_attributes),
         ("yellow", matches_yellow),
         ("gbc", matches_gbc),

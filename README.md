@@ -1,6 +1,6 @@
 # Lost Horizons Studio
 
-**A Pokémon disassembly editing toolkit for Generation I.**
+**A Pokémon disassembly editing toolkit for Generation I and the 1997 Space World prototype.**
 
 ![Version](https://img.shields.io/badge/version-0.0.29-blue)
 ![Status](https://img.shields.io/badge/status-in%20development-orange)
@@ -27,6 +27,7 @@ Please note, this toolkit has been built with AI.
 | Pokémon Yellow (pret/pokeyellow) | Supported |
 | PokéRed-GBC (dannye/pokered-gbc) | Supported |
 | Pokémon Lost Horizons | Available when running from source |
+| Pokémon Gold / Silver Space World 1997 (pret/pokegold-spaceworld) | Initial prototype-specific support |
 
 Support may vary depending on the features and engine modifications present in each disassembly.
 
@@ -46,6 +47,7 @@ Support may vary depending on the features and engine modifications present in e
 | Party Icon Editor | No | No | No | Yes |
 | Register or delete custom overworld sprites | Yes | No | Yes | No |
 | Outdoor sprite sets | Compatible source layout only | Compatible source layout only | Compatible source layout only | No |
+| Wild encounters | Yes | Yes | Yes | Yes |
 
 Unsupported write actions are disabled, and their handlers check the same module permissions.
 Block clearing (without renumbering) remains available even when physical shrinking is disabled. Expanding a blockset appends metatiles without changing existing IDs or graphics banks. Rebuild the ROM after expansion to check available bank space. Third-party modules can opt in to expansion only with `Features(expand_blocksets=True)`; `resize_blocksets=True` continues to permit both expansion and shrinking.
@@ -53,7 +55,25 @@ PokéRed-GBC lighting previews do not add a day/night cycle to the ROM.
 Third-party modules can opt into sprite set editing using `Features(edit_sprite_sets=True)` or supply their own `show_sprite_sets` hook.
 
 
+## Space World 1997
+
+The optional `spaceworld_97` game module reads the prototype source layout directly. It supports existing map painting and event positions, metatile and collision editing (including appending a duplicate block), source sprite pixels and Pokémon palette assignments, SGB RGB palettes, town-map RLE layouts and landmark positions, and grass encounter tables. Exterior graphics combine the shared 32-tile sheet with the local 64-tile sheet. Tile graphics can be edited in the Sprite Editor.
+
+Map creation, resizing, connection changes, sprite registration, destructive unused-asset cleanup, and engine-specific features not supported by the prototype remain unavailable. The usage report is read-only because script references and shared graphics must also be considered. These are initial source-level features; check your changes by rebuilding and testing in an emulator.
+
 ## Features
+
+### Wild Encounters
+
+- Select a map and Pokémon from source-driven dropdowns.
+- Edit encounter rates and levels, including grass and water tables in the Generation I engines.
+- Create independent tables for maps that have no encounters or use shared tables.
+- Read the configured slot count rather than assuming all engines use ten slots.
+- Space World 97 supports its morning/day/night rates and version-specific Gold/Silver source rows.
+- Save directly to assembly with backups; shared tables require confirmation.
+
+The editor handles the supported grass/water formats, not fishing, scripted/static encounters, or arbitrary custom encounter engines. Third-party modules can opt in to the shared Gen I format using `Features(wild_encounters=True)` or provide their own custom editor.
+
 
 ### Map Editor
 

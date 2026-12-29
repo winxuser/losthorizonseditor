@@ -10,7 +10,7 @@ from ...tilesets import NAMES
 from ...features import Features
 from ...profiles import matches_gbc as matches
 
-FEATURES = Features(edit_overworld_sprites=True, edit_rgb=True, shared_tile_palettes=True,
+FEATURES = Features(wild_encounters=True, edit_overworld_sprites=True, edit_rgb=True, shared_tile_palettes=True,
                     town_map_extra_palette_tile=5, edit_sprite_sets=True, expand_blocksets=True)
 
 

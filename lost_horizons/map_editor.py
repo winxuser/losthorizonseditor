@@ -70,6 +70,7 @@ class MapEditor:
             ("Save map", self.save),
             ("Resize map", self.resize_dialog),
             ("Connections", self.connection_dialog),
+            *([("Wild encounters…", self.encounters_dialog)] if app.game.FEATURES.wild_encounters else []),
             ("Undo", lambda: self.history(False)),
             ("Redo", lambda: self.history(True))
         ]:
@@ -659,6 +660,24 @@ class MapEditor:
         ttk.Button(bar, text="Remove connection", command=lambda: save(True)).pack(side="left", padx=6)
         ttk.Button(bar, text="Close", command=win.destroy).pack(side="right")
         select()
+        modal_grab(win)
+        self.win.wait_window(win)
+        modal_grab(self.win)
+
+    def encounters_dialog(self):
+        from .encounters import EncounterEditor
+        win = tk.Toplevel(self.win)
+        try:
+            editor = EncounterEditor(win, self.app.root)
+            header = self.app.root / "data/maps/headers" / (self.loaded + ".asm")
+            match = re.search(r"(?m)^\s*map_header\s+\w+\s*,\s*(\w+)", header.read_text())
+            if match and match[1] in editor.source.maps:
+                editor.map.set(match[1])
+                editor.select_map()
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Wild encounters", str(exc), parent=self.win)
+            win.destroy()
+            return
         modal_grab(win)
         self.win.wait_window(win)
         modal_grab(self.win)

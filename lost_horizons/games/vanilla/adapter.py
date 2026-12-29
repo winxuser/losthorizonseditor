@@ -13,4 +13,4 @@ from ...retail import (
     trainer_palette_entry,
 )
 
-FEATURES = Features(edit_overworld_sprites=True, resize_blocksets=True, edit_sprite_sets=True)
+FEATURES = Features(wild_encounters=True, edit_overworld_sprites=True, resize_blocksets=True, edit_sprite_sets=True)

@@ -16,6 +16,7 @@ class Features:
     extra_sprite_folders: tuple[str, ...] = ()
     edit_sprite_sets: bool = False
     expand_blocksets: bool = False
+    wild_encounters: bool = False
 
     @property
     def can_expand_blocksets(self):
