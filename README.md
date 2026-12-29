@@ -64,9 +64,19 @@ Map creation, resizing, connection changes, sprite registration, destructive unu
 ## Engine Capacity
 
 Open **Engine Capacity** from the editor picker or the menu in an editor.
-The dashboard scans saved assembly constants and source graphics. It reports registered species, map groups, tilesets, moves, base items, trainers, sprites, types, palettes, encounter widths, metatiles and stored tiles. Candidate IDs are not automatically safe to reuse; the Pokémon inventory cross-checks empty constant indexes with zero Pokédex mappings and excludes named reserved indexes.
+The dashboard scans saved assembly constants, map layouts and source graphics.
+It distinguishes used resources from allocated slots and the numeric ceiling.
+**Room** is the distance from the allocated count to the known ceiling, not a promise that the engine, pointer tables or ROM banks can safely grow. **Load %** is allocated capacity divided by that ceiling. Fixed encounter widths and candidate-only Pokémon inventories are not treated as expansion limits.
 
-A ceiling always has a stated basis. For example, recognised Red/Blue and PokéRed-GBC tileset-header arithmetic addresses 32 IDs, while Yellow addresses 64; the widened Lost Horizons loader accepts byte-sized IDs without that intermediate overflow. These are loader ceilings, not guarantees that all auxiliary tables or the current ROM bank can grow. Unrecognised or conditional source without a resolved configuration reports an unknown ceiling. Select an RGBDS `.map` link report to view its recorded memory usage; rebuild to refresh those figures.
+The scanner reports registered species, maps, tilesets, moves, items, trainers, sprites, types, palettes and encounter widths. It distinguishes existing slot candidates from reserved IDs; the Pokémon inventory cross-checks empty constant indexes with zero Pokédex mappings.
+Metatile usage includes resolved map layouts and border references on Gen I, with conservative script-protected IDs and shared blocksets. Prototype usage counts resolved layout references only. Tile graphics show mapped tile references separately from stored slots and account for shared sheets and Lost Horizons VRAM bank 1 attributes. Incomplete ownership, missing layouts and invalid references are flagged, not treated as unused space.
+
+Map runtime capacity reports the largest padded map against its declared buffer, plus the busiest literal warp, background and object event tables against source limits where available. Lost Horizons additionally checks the overworld palette library's count assertion and the lighting-stage table widths.
+
+A ceiling always has a stated basis. For example, recognised Red/Blue and PokéRed-GBC tileset-header arithmetic addresses 32 IDs, while Yellow addresses 64; the widened Lost Horizons loader accepts byte-sized IDs without that intermediate overflow. These are loader ceilings, not guarantees that other tables or the current ROM bank can grow. Unrecognised or conditional source without a resolved configuration reports an unknown ceiling.
+
+Select an RGBDS `.map` link report to inspect its recorded ROM/RAM totals, individual banks, total remaining bytes and largest contiguous reported free gap. The report may be stale, and unreported banks are not assumed free. Rebuild and refresh after changing source.
+The Qt capacity tab provides sortable columns, area/status filters, source search and problem highlighting. Both interfaces can export the displayed records as CSV.
 
 The manager is read-only. Pokémon registration and new allocation workflows will be implemented separately, with validation of related engine tables.
 

@@ -22,23 +22,78 @@ class Capacity:
     basis: str = "Unverified"
     source: str = ""
     note: str = ""
+    unit: str = "IDs"
+    largest_free: int | None = None
+    issue: str = ""
+
+    @property
+    def occupancy(self):
+        return self.allocated if self.allocated is not None else self.used
+
+    @property
+    def headroom(self):
+        if (self.limit is None or self.occupancy is None
+                or (self.issue and self.category != "Metatiles")
+                or self.basis in ("Existing table candidates", "Configured table width")):
+            return None
+        return self.limit - self.occupancy
+
+    @property
+    def utilization(self):
+        if self.headroom is None or not self.limit:
+            return None
+        return self.occupancy * 100 / self.limit
 
     @property
     def state(self):
-        if self.used is None:
+        if self.limit is not None and self.occupancy is not None and self.occupancy > self.limit:
+            return "Over limit"
+        if self.issue:
+            return self.issue
+        if self.basis == "Configured table width":
+            return "Fixed width"
+        if self.occupancy is None:
             return "Usage unknown" if self.limit is not None else "Unknown"
         if self.limit is None:
             return "Limit unknown"
         if self.basis == "Existing table candidates":
             return "Candidates available" if self.candidates else "No candidates"
-        occupancy = self.allocated if self.allocated is not None else self.used
-        if occupancy > self.limit:
-            return "Over limit"
+        occupancy = self.occupancy
         if occupancy == self.limit:
             return "At limit"
         if occupancy * 10 >= self.limit * 9:
             return "Near limit"
         return "Within limit"
+
+
+def capacity_details(row):
+    parts = [f"{row.name} — {row.basis}", row.note]
+    if row.limit is not None:
+        parts.append(f"Ceiling: {row.limit:,} {row.unit}")
+    if row.headroom is not None:
+        parts.append(f"Distance to ceiling: {row.headroom:,} {row.unit} (not guaranteed expandable)")
+    if row.largest_free is not None:
+        parts.append(f"Largest contiguous reported gap: {row.largest_free:,} bytes")
+    if row.source:
+        parts.append("Source: " + row.source)
+    if row.candidates:
+        parts.append("Candidate IDs (not verified safe): " + ", ".join(f"${i:02X}" for i in row.candidates))
+    if row.reserved:
+        parts.append("Reserved/protected IDs: " + ", ".join(f"${i:02X}" for i in row.reserved))
+    return "\n".join(part for part in parts if part)
+
+
+def export_capacity(path, rows):
+    import csv
+    with Path(path).open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["Area", "Resource", "Used", "Allocated", "Ceiling", "Room", "Unit", "Utilization (%)",
+                         "Largest gap (bytes)", "Candidates", "Reserved", "Status", "Basis", "Source", "Notes"])
+        for row in rows:
+            writer.writerow([row.category,row.name,row.used,row.allocated,row.limit,row.headroom,row.unit,
+                             round(row.utilization,1) if row.utilization is not None else None,
+                             row.largest_free, " ".join(f"${i:02X}" for i in row.candidates),
+                             " ".join(f"${i:02X}" for i in row.reserved),row.state,row.basis,row.source,row.note])
 
 
 @dataclass(frozen=True)
@@ -144,7 +199,8 @@ def index_table(path, end_symbol=None, *, opcode="const", prefix=None, defines=N
             continue
         if not active:
             continue
-        m = re.fullmatch(re.escape(opcode) + r"\s+(\w+)", code, re.I)
+        command = r"(?:const|const_export)" if opcode == "const" else re.escape(opcode)
+        m = re.fullmatch(command + r"\s+(\w+)", code, re.I)
         if m:
             if conditional:
                 uncertain = True
@@ -163,7 +219,7 @@ def index_table(path, end_symbol=None, *, opcode="const", prefix=None, defines=N
             if next_id < current or next_id > 65536:
                 raise ValueError("Nonsequential or excessive constant IDs")
             current = next_id
-        elif re.match(r"(?i)^(?:const\b|const_skip\b|const_next\b|INCLUDE\b|REPT\b|FOR\b)", code):
+        elif re.match(r"(?i)^(?:const\b|const_export\b|const_skip\b|const_next\b|INCLUDE\b|REPT\b|FOR\b)", code):
             raise ValueError("Unsupported table directive: " + code)
     if not active or not entries or (end_symbol and not found):
         raise ValueError("Constant table boundary not found")
@@ -268,6 +324,34 @@ def configured_map_limit(root, group):
     return named_constant(path, "LAST_MAP")
 
 
+def asserted_ceiling(path, symbol):
+    """Recognise direct upper-bound or exact-count assertions on a table."""
+    if not symbol:
+        return None
+    values = []
+    conditional = 0
+    for code in lines(path):
+        if re.match(r"(?i)^IF\b", code):
+            conditional += 1
+        elif code.upper() == "ENDC":
+            conditional -= 1
+        if conditional:
+            continue
+        m = re.match(r"(?i)^ASSERT\s+" + re.escape(symbol)
+                     + r"\s*(<=|<|==)\s*(\$[\da-f]+|%[01]+|\d+|[A-Z_][A-Z_0-9]*)\s*(?:,|$)", code)
+        if not m:
+            continue
+        try:
+            value = literal(m[2])
+        except ValueError:
+            try:
+                value = named_constant(path,m[2])
+            except ValueError:
+                continue
+        values.append(value-int(m[1]=="<"))
+    return min(values) if values else None
+
+
 def tileset_loader_limit(root, spaceworld=False):
     """Recognise actual pointer arithmetic; do not assume a cap by profile."""
     path = root / ("home/tileset.asm" if spaceworld else "engine/overworld/tilesets.asm")
@@ -325,19 +409,9 @@ def block_metric(root, path):
 
 
 def memory_metrics(path):
-    """Parse RGBDS SUMMARY totals, never infer free space from file byte size."""
-    result = []
-    text = path.read_text(errors="replace")
-    for match in re.finditer(r"(?mi)^\s*(ROM0|ROMX|WRAM0|WRAMX|HRAM|SRAM|VRAM|OAM):\s*(\d+)\s+bytes?\s+used\s*/\s*(\d+)\s+(?:bytes?\s+)?free\b", text):
-        kind,used,free=match[1],int(match[2]),int(match[3])
-        result.append(Capacity("Build memory",kind,used,used,used+free,
-                               basis="RGBDS build summary",source=path.name,
-                               note="Last link report, not live usage. Rebuild after edits. Free space can be fragmented."))
-    if not result:
-        raise ValueError("No recognised RGBDS memory summary")
-    if len({r.name for r in result})!=len(result):
-        raise ValueError("Ambiguous memory summary")
-    return result
+    """Read RGBDS totals and individual banks, including reported empty spans."""
+    from .capacity_memory import read_memory
+    return read_memory(path)
 
 
 def project_capacity(root, report=None):
@@ -425,6 +499,12 @@ def project_capacity(root, report=None):
             except (OSError,ValueError):
                 limit=None
             basis="Declared source maximum" if limit is not None else "Unverified"
+            try:
+                asserted = asserted_ceiling(root/relative,end)
+                if asserted is not None and (limit is None or asserted < limit):
+                    limit,basis = asserted,"Source count assertion"
+            except OSError:
+                pass
             note=""
             if cat=="Tilesets":
                 try:
@@ -467,41 +547,11 @@ def project_capacity(root, report=None):
         collect("Encounters",label,lambda symbol=symbol,label=label:Capacity("Encounters",label,
                 n:=named_constant(root/"constants/pokemon_data_constants.asm",symbol),n,n,
                 basis="Configured table width",source="constants/pokemon_data_constants.asm",
-                note="Slots per active encounter table; not a project-wide encounter limit."))
+                note="Slots per active encounter table; not a project-wide encounter limit.",unit="slots"))
 
-    def graphics():
-        if sw:
-            from .games.spaceworld_97.source import tilesets
-            sets=tilesets(root)
-            blocks=sorted({s.blocks for s in sets.values()})
-            sheets={}
-            for s in sets.values():
-                sheets[s.graphics]=64 if s.exterior else 96
-            from .source_io import incbin_labels
-            common=incbin_labels(root,"gfx/tilesets.asm").get("CommonExteriorTilesGFX")
-            if common:
-                sheets[common]=32
-        else:
-            blocks=sorted((root/"gfx/blocksets").glob("*.bst"))
-            sheets={}
-            for path in sorted((root/"gfx/tilesets").glob("*.png")):
-                symbol="MAP_TILESET_BANK1_SIZE" if path.stem.endswith("_bank1") else "MAP_TILESET_SIZE"
-                try:
-                    maximum=named_constant(root/"constants/tileset_constants.asm",symbol)
-                except (OSError,ValueError):
-                    maximum=None
-                sheets[path]=maximum
-        for p in blocks:
-            collect("Metatiles",p.stem,lambda p=p:block_metric(root,p))
-        for p,max_tiles in sorted(sheets.items()):
-            png=p.with_suffix(".png")
-            actual=png if png.is_file() else p
-            collect("Tile graphics",actual.stem,lambda actual=actual,max_tiles=max_tiles:Capacity(
-                "Tile graphics",actual.stem,n:=graphics_count(actual),n,max_tiles,
-                basis="Source tile load slots" if max_tiles is not None else "Unverified",
-                source=str(actual.relative_to(root)),note="Stored 8×8 tiles, including blank tiles. Sheet may not be an active registered tileset."))
-        return []
-    collect("Graphics","Graphics inventory",graphics)
+    from .capacity_assets import graphics_metrics, map_runtime_metrics
+    collect("Graphics", "Graphics inventory", lambda: graphics_metrics(root, game.FEATURES, sw))
+    collect("Map runtime", "Map runtime usage", lambda: map_runtime_metrics(root, sw))
 
     if profile in ("vanilla","gbc") and game.FEATURES.edit_overworld_sprites:
         def sprite_registration():
@@ -514,14 +564,27 @@ def project_capacity(root, report=None):
     if profile in ("gbc","attributes"):
         for name in ("BG palette slots","Object palette slots"):
             results.append(Capacity("Palettes",name,None,limit=8,basis="CGB hardware per context",
-                note="Eight hardware slots; occupancy depends on map/sprite context. Source palette libraries are separate."))
+                note="Eight hardware slots; occupancy depends on map/sprite context. Source palette libraries are separate.",unit="slots"))
     if profile=="attributes":
         def map_palettes():
-            from .games.lost_horizons.map_palettes import PaletteLibrary
-            n=PaletteLibrary(root).count
-            return Capacity("Palettes","Overworld source palette library",n,n,
-                       basis="Unverified",source="color/data/map_palette_constants.asm",
-                       note="Numbered source entries, not eight simultaneous hardware slots.")
+            from .games.lost_horizons.map_palettes import PaletteLibrary, map_stages
+            library = PaletteLibrary(root)
+            n = library.count
+            relative = "color/data/map_palette_constants.asm"
+            limit = asserted_ceiling(root/relative,"NUM_MAP_PALETTE_IDS")
+            result = [Capacity("Palettes","Overworld source palette library",n,n,limit,
+                       basis="Source count assertion" if limit is not None else "Unverified",source=relative,
+                       note="Numbered source entries, not eight simultaneous hardware slots. The source assertion may require an exact count.",unit="palettes")]
+            for stage in map_stages(root):
+                try:
+                    doc = library.document(stage)
+                    result.append(Capacity("Palettes",f"{stage} map palette data",len(doc.groups),len(doc.groups),n,
+                        basis="Configured table width",source=str(doc.path.relative_to(root)),
+                        note="Each lighting stage must contain one palette per registered source ID.",unit="palettes"))
+                except (OSError,ValueError,AttributeError) as exc:
+                    result.append(Capacity("Palettes",f"{stage} map palette data",None,limit=n,
+                        basis="Configured table width",note=str(exc),unit="palettes",issue="Scan incomplete"))
+            return result
         collect("Palettes","Overworld source palette library",map_palettes)
     if report:
         collect("Build memory",Path(report).name,lambda:memory_metrics(Path(report)))

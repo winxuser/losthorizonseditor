@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QTextEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QAbstractItemView,
 )
 
-from .capacity import project_capacity
+from .capacity import capacity_details, export_capacity, project_capacity
 from .profiles import PROFILES, detect_profile, installed_adapters
 from .workspace import editor_entries, validate_source_folder
 
@@ -124,23 +124,29 @@ class CapacityPage(QWidget):
         self.category = QComboBox()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Filter resources")
+        self.states = QComboBox()
+        self.states.addItems(["All statuses", "Needs attention", "Numeric ceilings", "Unknown ceilings", "Candidates"])
+        self.states.currentIndexChanged.connect(self.populate)
         self.category.currentIndexChanged.connect(self.populate)
         self.search.textChanged.connect(self.populate)
         for name, callback in (("Refresh", workspace.scan), ("Open RGBDS .map…", workspace.choose_report),
-                               ("Clear report", workspace.clear_report)):
+                               ("Clear report", workspace.clear_report), ("Export CSV…", self.export)):
             button = QPushButton(name)
             button.clicked.connect(callback)
             tools.addWidget(button)
         tools.addStretch()
-        tools.addWidget(self.category)
-        tools.addWidget(self.search)
         layout.addLayout(tools)
+        filters = QHBoxLayout()
+        filters.addWidget(self.category)
+        filters.addWidget(self.states)
+        filters.addWidget(self.search, 1)
+        layout.addLayout(filters)
         self.report_label = QLabel()
         self.report_label.setWordWrap(True)
         layout.addWidget(self.report_label)
-        self.table = QTableWidget(0, 8)
+        self.table = QTableWidget(0, 11)
         self.table.setHorizontalHeaderLabels(
-            ["Area", "Resource", "Used", "Allocated", "Ceiling", "Candidates", "Reserved", "Status"])
+            ["Area", "Resource", "Used", "Allocated", "Ceiling", "Room", "Load %", "Largest gap", "Candidates", "Reserved", "Status"])
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -149,6 +155,7 @@ class CapacityPage(QWidget):
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setSortingEnabled(True)
         self.table.itemSelectionChanged.connect(self.show_details)
         layout.addWidget(self.table, 1)
         self.details = QTextEdit()
@@ -169,48 +176,76 @@ class CapacityPage(QWidget):
         self.category.setCurrentIndex(max(0, self.category.findText(previous)))
         self.category.blockSignals(False)
         report = self.workspace.report
-        self.report_label.setText(f"Link report: {report} (may be stale)" if report
-                                  else "No link report — ROM/RAM usage is unverified.")
+        if report:
+            try:
+                from datetime import datetime
+                timestamp = datetime.fromtimestamp(report.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+                self.report_label.setText(f"Link report: {report} · modified {timestamp} (may be stale)")
+            except OSError:
+                self.report_label.setText(f"Link report unavailable: {report}")
+        else:
+            self.report_label.setText("No link report — ROM/RAM usage is unverified.")
         self.populate()
 
     def populate(self, *_):
         category, query = self.category.currentText(), self.search.text().casefold()
+        mode = self.states.currentText()
+        attention = {"Near limit", "At limit", "Over limit", "Invalid references", "Scan incomplete"}
         self.filtered = [row for row in self.rows
                          if (category == "All areas" or row.category == category)
-                         and query in (row.category + " " + row.name + " " + row.state).casefold()]
+                         and query in (row.category+" "+row.name+" "+row.state+" "+row.source).casefold()
+                         and (mode == "All statuses"
+                              or mode == "Needs attention" and row.state in attention
+                              or mode == "Numeric ceilings" and row.limit is not None
+                              or mode == "Unknown ceilings" and row.limit is None
+                              or mode == "Candidates" and bool(row.candidates))]
         self.table.blockSignals(True)
+        self.table.setSortingEnabled(False)
         self.table.clearContents()
         self.table.setRowCount(len(self.filtered))
         for index, row in enumerate(self.filtered):
-            values = (row.category, row.name, number(row.used), number(row.allocated),
-                      number(row.limit), len(row.candidates), len(row.reserved), row.state)
+            load = round(row.utilization,1) if row.utilization is not None else None
+            values = (row.category,row.name,row.used,row.allocated,row.limit,row.headroom,load,
+                      row.largest_free,len(row.candidates),len(row.reserved),row.state)
             for column, value in enumerate(values):
-                item = QTableWidgetItem(str(value))
-                if 2 <= column <= 6:
+                item = QTableWidgetItem()
+                item.setData(Qt.ItemDataRole.DisplayRole, value if value is not None else "—")
+                item.setData(Qt.ItemDataRole.UserRole, index)
+                if 2 <= column <= 9:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self.table.setItem(index, column, item)
+                if column == 10 and row.state in attention:
+                    item.setForeground(QColor("#ff9995" if self.workspace.theme=="dark" else "#a62b27")
+                                       if row.state in ("Over limit","Invalid references") else
+                                       QColor("#eac279" if self.workspace.theme=="dark" else "#855500"))
+                item.setToolTip(f"{row.unit} · {row.basis}")
+                self.table.setItem(index,column,item)
+        self.table.setSortingEnabled(True)
         self.table.blockSignals(False)
         self.details.clear()
         if self.filtered:
             self.table.selectRow(0)
             self.show_details()
-        self.status.setText(self.error or f"{len(self.filtered)} resources shown · "
-                            f"{sum(row.limit is None for row in self.filtered)} unverified ceilings")
+        self.status.setText(self.error or f"{len(self.filtered)} of {len(self.rows)} records · "
+                            f"{sum(row.state in attention for row in self.filtered)} need attention")
 
     def show_details(self):
-        index = self.table.currentRow()
-        if not 0 <= index < len(self.filtered):
+        item = self.table.item(self.table.currentRow(),0)
+        if item is not None:
+            index = item.data(Qt.ItemDataRole.UserRole)
+            self.details.setPlainText(capacity_details(self.filtered[index]))
+
+    def export(self):
+        if not self.filtered:
             return
-        row = self.filtered[index]
-        parts = [f"{row.name} — {row.basis}", row.note]
-        if row.source:
-            parts.append("Source: " + row.source)
-        if row.candidates:
-            parts.append("Candidate IDs (not verified safe): " +
-                         ", ".join(f"${i:02X}" for i in row.candidates))
-        if row.reserved:
-            parts.append("Reserved IDs: " + ", ".join(f"${i:02X}" for i in row.reserved))
-        self.details.setPlainText("\n".join(part for part in parts if part))
+        path,_ = QFileDialog.getSaveFileName(self,"Export displayed capacity records",
+                                            str(Path.home()/"engine-capacity.csv"),"CSV (*.csv)")
+        if path:
+            try:
+                export_capacity(path,self.filtered)
+            except OSError as exc:
+                QMessageBox.warning(self,"Capacity export",str(exc))
+            else:
+                self.workspace.statusBar().showMessage(f"Exported {len(self.filtered)} records",5000)
 
 
 class Overview(QWidget):
@@ -236,8 +271,8 @@ class Overview(QWidget):
         cards = QGridLayout()
         self.metrics = {}
         for i, (key, title) in enumerate((
-            ("resources", "Resources scanned"), ("unknown", "Unverified ceilings"),
-            ("near", "Near / at ceiling"), ("over", "Over ceiling"),
+            ("resources", "Resources scanned"), ("unknown", "Unverified / incomplete"),
+            ("near", "Near / at ceiling"), ("over", "Over ceiling / invalid"),
         )):
             card = QFrame()
             card.setObjectName("metricCard")
@@ -252,8 +287,8 @@ class Overview(QWidget):
         self.summary = QLabel("")
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
-        self.resources = QTableWidget(0, 4)
-        self.resources.setHorizontalHeaderLabels(["Resource", "Used", "Allocated", "Ceiling"])
+        self.resources = QTableWidget(0, 6)
+        self.resources.setHorizontalHeaderLabels(["Resource", "Used", "Allocated", "Ceiling", "Room", "Candidates"])
         self.resources.verticalHeader().hide()
         self.resources.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.resources.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
@@ -276,22 +311,24 @@ class Overview(QWidget):
         self.set_rows([], "")
 
     def set_rows(self, rows, error):
-        values = (len(rows), sum(row.limit is None for row in rows),
+        values = (len(rows), sum(row.limit is None or bool(row.issue) for row in rows),
                   sum(row.state in ("Near limit", "At limit") for row in rows),
-                  sum(row.state == "Over limit" for row in rows))
+                  sum(row.state in ("Over limit","Invalid references") for row in rows))
         for label, value in zip(self.metrics.values(), values):
             label.setText(str(value) if rows else "—")
         self.summary.setText(error or (f"{len(rows)} capacity records from saved source."
                                      if rows else ""))
         # Show actual source counts, rather than a guessed universal engine limit.
         selected = []
-        for category in ("Pokémon", "Maps", "Tilesets", "Sprites", "Palettes", "Moves", "Items"):
+        for category in ("Pokémon", "Maps", "Tilesets", "Sprites", "Palettes", "Moves", "Items", "Map runtime", "Build memory"):
             matches = [row for row in rows if row.category == category and row.used is not None]
-            if matches:
+            if category in ("Maps","Build memory"):
+                selected.extend(matches)
+            elif matches:
                 selected.append(matches[0])
         self.resources.setRowCount(len(selected))
         for i, row in enumerate(selected):
-            for j, value in enumerate((row.name, number(row.used), number(row.allocated), number(row.limit))):
+            for j, value in enumerate((row.name, number(row.used), number(row.allocated), number(row.limit), number(row.headroom), str(len(row.candidates)))):
                 item = QTableWidgetItem(value)
                 if j:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -387,6 +424,7 @@ class Workspace(QMainWindow):
             (QPalette.ColorRole.ButtonText, ink), (QPalette.ColorRole.Highlight, accent),
             (QPalette.ColorRole.HighlightedText, "#101820" if theme == "dark" else "#ffffff"),
             (QPalette.ColorRole.ToolTipBase, panel), (QPalette.ColorRole.ToolTipText, ink),
+            (QPalette.ColorRole.PlaceholderText, "#9aa8ba" if theme == "dark" else "#697586"),
         ):
             palette.setColor(role, QColor(color))
         palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor("#788392"))
@@ -402,6 +440,8 @@ class Workspace(QMainWindow):
             QTabBar::tab {{ padding: 9px 15px; }}
             QDockWidget::title {{ padding: 8px; background: {panel}; }}
         """)
+        if self.capacity_page is not None:
+            self.capacity_page.populate()
 
     def update_recent(self):
         self.recent_menu.clear()

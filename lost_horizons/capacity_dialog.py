@@ -3,7 +3,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, filedialog
 
-from .capacity import project_capacity
+from .capacity import capacity_details, export_capacity, project_capacity
 
 
 class CapacityWindow:
@@ -26,6 +26,7 @@ class CapacityWindow:
         ttk.Button(tools, text="Refresh source", command=self.refresh).pack(side="left", padx=4)
         ttk.Button(tools, text="Open RGBDS .map…", command=self.choose_build).pack(side="left", padx=4)
         ttk.Button(tools, text="Clear build", command=self.clear_build).pack(side="left", padx=4)
+        ttk.Button(tools, text="Export CSV…", command=self.export).pack(side="left", padx=4)
         self.filter = ttk.Combobox(tools, textvariable=self.category, state="readonly", width=20)
         self.filter.pack(side="right")
         self.filter.bind("<<ComboboxSelected>>", lambda _:self.populate())
@@ -35,11 +36,11 @@ class CapacityWindow:
                   padding=8, wraplength=1000).pack(fill="x")
         body = ttk.Frame(w,padding=(8,0))
         body.pack(fill="both",expand=True)
-        columns=("category","name","used","allocated","limit","candidate","reserved","state")
+        columns=("category","name","used","allocated","limit","room","load","gap","candidate","reserved","state")
         self.tree=ttk.Treeview(body,columns=columns,show="headings",selectmode="browse")
         for key,text,width in zip(columns,
-            ("Area","Resource","Used","Allocated","Ceiling","Candidates","Reserved","Status"),
-            (105,240,75,85,75,85,80,145)):
+            ("Area","Resource","Used","Allocated","Ceiling","Room","Load %","Largest gap","Candidates","Reserved","Status"),
+            (105,240,75,85,75,75,75,90,85,80,145)):
             self.tree.heading(key,text=text)
             self.tree.column(key,width=width,stretch=key in ("name","state"),anchor="w" if key in ("category","name","state") else "center")
         y=ttk.Scrollbar(body,orient="vertical",command=self.tree.yview)
@@ -91,7 +92,8 @@ class CapacityWindow:
             key=str(i)
             self.by_id[key]=row
             self.tree.insert("","end",iid=key,values=(row.category,row.name,display(row.used),
-                display(row.allocated),display(row.limit),len(row.candidates) if row.candidates else "—",
+                display(row.allocated),display(row.limit),display(row.headroom),
+                display(round(row.utilization,1) if row.utilization is not None else None),display(row.largest_free),len(row.candidates) if row.candidates else "—",
                 len(row.reserved) if row.reserved else "—",row.state))
         self.detail.set("Select a row to inspect the source and capacity basis.")
         if rows:
@@ -105,14 +107,20 @@ class CapacityWindow:
         if not selected:
             return
         row=self.by_id[selected[0]]
-        text=f"{row.name} — {row.basis}\n{row.note}"
-        if row.source:
-            text+="\nSource: "+row.source
-        if row.candidates:
-            text+="\nCandidate IDs (not verified safe): "+", ".join(f"${i:02X}" for i in row.candidates)
-        if row.reserved:
-            text+="\nExcluded / reserved IDs: "+", ".join(f"${i:02X}" for i in row.reserved)
-        self.detail.set(text)
+        self.detail.set(capacity_details(row))
+
+    def export(self):
+        if not self.by_id:
+            return
+        file = filedialog.asksaveasfilename(parent=self.w,initialfile="engine-capacity.csv",
+                                           defaultextension=".csv",filetypes=[("CSV","*.csv")])
+        if file:
+            try:
+                export_capacity(file,self.by_id.values())
+            except OSError as exc:
+                self.status.set(str(exc))
+            else:
+                self.status.set(f"Exported {len(self.by_id)} records")
 
 
 def open_capacity(parent, root):
