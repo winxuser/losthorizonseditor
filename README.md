@@ -36,7 +36,8 @@ Support may vary depending on the features and engine modifications present in e
 |---|---|---|---|---|
 | Edit existing maps, tilesets, sprites and town map | Yes | Yes | Yes | Yes |
 | New, duplicate or delete maps | No | No | No | Grouped map engine |
-| Expand or physically shrink blocksets | Yes | No | No | Yes |
+| Expand blocksets (up to 256 metatiles) | Yes | Yes | Yes | Yes |
+| Physically shrink blocksets | Yes | No | No | Yes |
 | Edit source RGB colours | No (preview only) | No (preview only) | Yes | Yes |
 | Shared tile palette assignments | No | No | Yes | No |
 | Per-cell attributes and VRAM bank 1 | No | No | No | Yes |
@@ -47,7 +48,7 @@ Support may vary depending on the features and engine modifications present in e
 | Outdoor sprite sets | Compatible source layout only | Compatible source layout only | Compatible source layout only | No |
 
 Unsupported write actions are disabled, and their handlers check the same module permissions.
-Block clearing (without renumbering) remains available even when blockset resizing is disabled.
+Block clearing (without renumbering) remains available even when physical shrinking is disabled. Expanding a blockset appends metatiles without changing existing IDs or graphics banks. Rebuild the ROM after expansion to check available bank space. Third-party modules can opt in to expansion only with `Features(expand_blocksets=True)`; `resize_blocksets=True` continues to permit both expansion and shrinking.
 PokéRed-GBC lighting previews do not add a day/night cycle to the ROM.
 Third-party modules can opt into sprite set editing using `Features(edit_sprite_sets=True)` or supply their own `show_sprite_sets` hook.
 

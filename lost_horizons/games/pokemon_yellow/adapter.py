@@ -13,7 +13,7 @@ from ...retail import (
 )
 from ...retail import pokemon_palette_choices as retail_palette_choices
 
-FEATURES = Features(edit_sprite_sets=True, extra_sprite_folders=("gfx/pikachu", "gfx/surfing_pikachu", "gfx/player"))
+FEATURES = Features(edit_sprite_sets=True, expand_blocksets=True, extra_sprite_folders=("gfx/pikachu", "gfx/surfing_pikachu", "gfx/player"))
 
 
 def yellow_fixed_sprite_palette(root, sprite):

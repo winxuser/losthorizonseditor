@@ -232,7 +232,7 @@ class App:
         for operation, button in self.creation_buttons.items():
             button.configure(state="normal" if map_operation_allowed(self.root, operation) else "disabled")
         for button in self.expansion_buttons:
-            button.configure(state="normal" if self.game.FEATURES.resize_blocksets else "disabled")
+            button.configure(state="normal" if self.game.FEATURES.can_expand_blocksets else "disabled")
         self.sgb_entries = sgb_palette_entries(self.root) if not self.game.FEATURES.edit_rgb else []
         self.legacy_button.configure(state="normal" if self.game.FEATURES.shared_tile_palettes else "disabled")
         self.rgb_button.configure(state="disabled" if not self.game.FEATURES.edit_rgb else "normal")
@@ -972,7 +972,7 @@ class App:
     def add_block(self, source=None):
         if not self.doc:
             return
-        if not self.game.FEATURES.resize_blocksets:
+        if not self.game.FEATURES.can_expand_blocksets:
             messagebox.showwarning("Block count", "Expansion is not yet validated for this engine.")
             return
         try:
@@ -1285,9 +1285,11 @@ class App:
             if self.doc.state() != self.doc.saved:
                 old = len(self.doc.saved[0]) // 16
                 new = len(self.doc.t) // 16
-                if new != old and not self.game.FEATURES.resize_blocksets:
-                    raise ValueError("Blockset resizing is not supported by this engine.")
+                if new > old and not self.game.FEATURES.can_expand_blocksets:
+                    raise ValueError("Blockset expansion is not supported by this engine.")
                 if new < old:
+                    if not self.game.FEATURES.resize_blocksets:
+                        raise ValueError("Blockset shrinking is not supported by this engine.")
                     refs = self.block_references(range(new, old))
                     if refs:
                         raise ValueError("Cannot shrink blockset; map references remain:\n" + "\n".join(refs[:20]))

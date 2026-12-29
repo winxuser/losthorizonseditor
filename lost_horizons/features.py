@@ -15,6 +15,11 @@ class Features:
     town_map_extra_palette_tile: int | None = None
     extra_sprite_folders: tuple[str, ...] = ()
     edit_sprite_sets: bool = False
+    expand_blocksets: bool = False
+
+    @property
+    def can_expand_blocksets(self):
+        return self.resize_blocksets or self.expand_blocksets
 
     @property
     def tile_attributes(self):
