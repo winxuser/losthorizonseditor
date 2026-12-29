@@ -193,6 +193,10 @@ class RetailMapSource:
                 pass
         return details,connections
 
+    def npc_sprites(self,entry,stage,events):
+        from .map_sprite_preview import npc_previews
+        return npc_previews(self,entry,stage,events)
+
     def player(self,entry,stage):
         path = self.root/"gfx/sprites/red.png"
         w,h,pixels = read_sprite(path.read_bytes())

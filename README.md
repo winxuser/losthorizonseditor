@@ -347,6 +347,10 @@ migration includes:
   Map tools (one layout undo operation).
 - Tile collision tint and base walking overlays where the source collision table
   is recognised.
+- Clickable minimap of the current layout with visible-canvas outline.
+- Source-resolved, stationary NPC sprite previews with directional frames and
+  module palette previews where supported; missing graphics keep their event markers.
+  Unresolved palettes fall back to grayscale.
 - Warp, sign, NPC and connection overlays; optional player sprite preview
   (Shift-click to position it). Events with unsupported source expressions may
   not be shown.
@@ -369,6 +373,11 @@ The **Map tools** menu now includes:
   map connections with an offset/alignment preview for retail Gen I-style
   sources. The previews show layout geometry; the source writer still validates
   the connection rules.
+- Validate project: read-only background scan of saved layouts, invalid block IDs,
+  event bounds, fixed warp destinations and retail-style connections. Filter
+  findings and open affected maps. Unsupported source tables are marked unverified;
+  Space World checks layouts and literal event coordinates only. This does not
+  replace building the ROM or testing scripts.
 - Resize from each edge, with map-buffer, event-coordinate and connection
   validation; edit the tileset, border block and existing music assignment.
 - Open wild encounter tables for the current map in supported modules;

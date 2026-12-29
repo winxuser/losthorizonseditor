@@ -158,7 +158,7 @@ def gbc_overworld_choices(root):
     return choices
 
 
-def gbc_overworld_entry(root, sprite):
+def gbc_overworld_entry(root, sprite, symbol=None):
     path = root / "color/sprites.asm"
     table = root / "data/sprites/sprites.asm"
     graphics = root / "gfx/sprites.asm"
@@ -175,7 +175,7 @@ def gbc_overworld_entry(root, sprite):
     pointers = re.findall(r"(?m)^\s*overworld_sprite\s+(\w+)\s*,\s*\d+\s*;\s*(SPRITE_\w+)", table.read_text())
     relative = sprite.relative_to(root).with_suffix(".2bpp").as_posix()
     labels = set(re.findall(r'(?m)^(\w+)::?\s+INCBIN\s+"'+re.escape(relative)+r'"', graphics.read_text()))
-    hits = [i for i,(label,_) in enumerate(pointers) if label in labels]
+    hits = [i for i,(label,name) in enumerate(pointers) if label in labels and (symbol is None or name == symbol)]
     if len(rows)!=len(pointers) or len(hits)!=1:
         return None
     i=hits[0]
@@ -394,7 +394,7 @@ def preview_map_colors(root, tileset, stage, map_name, entries):
 
 def sprite_preview_colors(root, path, map_name, tileset, stage, entries, *,
                           selected, assigned, overworld_choices, **edits):
-    assignment = gbc_overworld_entry(root, path)
+    assignment = gbc_overworld_entry(root, path, edits.get("sprite_symbol"))
     symbol = assignment[3] if assignment else None
     if selected and assigned in overworld_choices:
         symbol = assigned

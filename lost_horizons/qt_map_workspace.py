@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from .map_workspace_data import MapDocument, RetailMapSource, literal_events, save_documents
 from .qt_map_tools import MapTools, MapForm
+from .qt_map_previews import MiniMap
 from .map_workspace_tools import warp_destination
 from .tilesets import Collision, walk_edge
 
@@ -59,7 +60,11 @@ class MapItem(QGraphicsItem):
                 if page.layers["Grid"].isChecked():
                     painter.setPen(QPen(QColor(0,0,0,90), 0))
                     painter.drawRect(x*32, y*32, 32, 32)
-        for event in page.events:
+        for i, event in enumerate(page.events):
+            if page.layers["Sprites"].isChecked() and i in page.npc_images:
+                box = QRectF(event.x*16, event.y*16,16,16)
+                if self.boundingRect().contains(box):
+                    painter.drawPixmap(event.x*16,event.y*16,page.npc_images[i])
             label, color = {"warp_event":("Warps","#ffca57"), "bg_event":("Signs","#42c8ff"),
                             "object_event":("NPCs","#f67f92")}[event.kind]
             if page.layers[label].isChecked():
@@ -96,6 +101,8 @@ class MapItem(QGraphicsItem):
 
 
 class MapView(QGraphicsView):
+    viewport_changed = Signal()
+
     def __init__(self,page):
         self.page = page
         self.scene = QGraphicsScene()
@@ -107,6 +114,12 @@ class MapView(QGraphicsView):
         self.setTransformationAnchor(self.ViewportAnchor.AnchorUnderMouse)
         self.last = None
         self.anchor = None
+        self.horizontalScrollBar().valueChanged.connect(self.viewport_changed)
+        self.verticalScrollBar().valueChanged.connect(self.viewport_changed)
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        self.viewport_changed.emit()
 
     def cell(self,event,size=32):
         point = self.mapToScene(event.position().toPoint())
@@ -245,6 +258,7 @@ class MapPage(QWidget):
             except (OSError,ValueError,KeyError,IndexError):
                 pass
         self.player_image = None
+        self.npc_images = {}
         self.player_position = (doc.entry.width,doc.entry.height)
         self.layers = {}
         layout = QVBoxLayout(self)
@@ -286,9 +300,9 @@ class MapPage(QWidget):
         previews.addStretch()
         layout.addLayout(previews)
         layers = QHBoxLayout()
-        for name in ("Grid","Warps","Signs","NPCs","Connections","Player"):
+        for name in ("Grid","Warps","Signs","NPCs","Sprites","Connections","Player"):
             checkbox = QCheckBox(name)
-            checkbox.setChecked(name in ("Warps","Signs","NPCs","Connections"))
+            checkbox.setChecked(name in ("Warps","Signs","NPCs","Sprites","Connections"))
             self.layers[name] = checkbox
             checkbox.toggled.connect(self.layer_changed)
             layers.addWidget(checkbox)
@@ -323,6 +337,7 @@ class MapPage(QWidget):
         factor = int(value.rstrip("%"))/100
         self.view.resetTransform()
         self.view.scale(factor,factor)
+        self.view.viewport_changed.emit()
 
     def set_mode(self,mode):
         self.view.finish()
@@ -354,6 +369,17 @@ class MapPage(QWidget):
         except (OSError,ValueError,KeyError,IndexError,TypeError,AttributeError,StopIteration) as exc:
             self.layers["Player"].setToolTip(str(exc))
         self.layers["Player"].setEnabled(self.player_image is not None)
+        self.npc_images = {}
+        try:
+            loader = getattr(self.doc.source,"npc_sprites",None)
+            if not loader:
+                raise ValueError("No NPC sprite adapter for this module.")
+            images, sprite_note = loader(self.doc.entry,self.stage.currentText(),self.events)
+            self.npc_images = {i:pixmap(image) for i,image in images.items()}
+        except (OSError,ValueError,KeyError,IndexError,TypeError,AttributeError,StopIteration) as exc:
+            sprite_note = str(exc)
+        self.layers["Sprites"].setEnabled(bool(self.npc_images))
+        self.layers["Sprites"].setToolTip(sprite_note)
         self.note.setText(note+(" · Read-only: incompatible shared map layout." if self.doc.read_only else ""))
         self.view.item.update()
         self.preview_changed.emit()
@@ -454,12 +480,17 @@ class MapWorkspace(QMainWindow,MapTools):
         event_layout.addLayout(event_buttons)
         self.properties = QPlainTextEdit()
         self.properties.setReadOnly(True)
+        self.minimap = MiniMap()
+        self.minimap.picked.connect(self.navigate_minimap)
         self.docks = [
             self.add_dock("Map explorer",explorer,Qt.DockWidgetArea.LeftDockWidgetArea),
             self.add_dock("Blocks",block_panel,Qt.DockWidgetArea.RightDockWidgetArea),
             self.add_dock("Map properties",self.properties,Qt.DockWidgetArea.RightDockWidgetArea),
             self.add_dock("Events & connections",event_panel,Qt.DockWidgetArea.RightDockWidgetArea),
+            self.add_dock("Minimap",self.minimap,Qt.DockWidgetArea.LeftDockWidgetArea),
         ]
+        self.splitDockWidget(self.docks[0],self.docks[4],Qt.Orientation.Vertical)
+        self.resizeDocks([self.docks[0],self.docks[4]],[350,170],Qt.Orientation.Vertical)
         self.splitDockWidget(self.docks[1],self.docks[2],Qt.Orientation.Vertical)
         self.resizeDocks([self.docks[0],self.docks[1]],[210,230],Qt.Orientation.Horizontal)
         self.tabifyDockWidget(self.docks[2],self.docks[3])
@@ -523,6 +554,7 @@ class MapWorkspace(QMainWindow,MapTools):
             QMessageBox.warning(self,"Open map",f"{name}: {exc}")
             return None
         page.changed.connect(self.update_state)
+        page.view.viewport_changed.connect(self.update_minimap_view)
         page.preview_changed.connect(self.current_changed)
         page.brush_changed.connect(self.choose_palette_row)
         page.event_requested.connect(self.select_event_at)
@@ -550,6 +582,39 @@ class MapWorkspace(QMainWindow,MapTools):
         self.palette.blockSignals(False)
         self.rebuild_events()
         self.update_state()
+
+    def navigate_minimap(self,x,y):
+        page = self.current()
+        if page:
+            page.view.centerOn(x*16+8,y*16+8)
+            self.update_minimap_view()
+
+    def update_minimap_view(self,*_):
+        page = self.current()
+        if page:
+            rect = page.view.mapToScene(page.view.viewport().rect()).boundingRect()
+            self.minimap.set_viewport(QRectF(rect.x()/32,rect.y()/32,rect.width()/32,rect.height()/32))
+
+    def update_minimap(self):
+        page = self.current()
+        if page:
+            data = bytes(page.doc.data)
+            if (self.minimap.entry != page.doc.entry or self.minimap.data != data
+                    or self.minimap.blocks is not page.blocks):
+                self.minimap.set_map(page.doc.entry,data,page.blocks)
+            self.update_minimap_view()
+        else:
+            self.minimap.clear("Open a map")
+
+    def validate_project(self):
+        from .qt_map_validation import ValidationDialog
+        dialog = ValidationDialog(self,self.source)
+        if dialog.exec() and dialog.selected:
+            issue = dialog.selected
+            if issue.map_name in self.source.entries:
+                page = self.open_map(issue.map_name)
+                if page and page.doc.entry.name == issue.map_name and issue.position:
+                    page.center_event(*issue.position)
 
     def resize_palette(self,*_):
         size=self.palette_zoom.currentData()
@@ -714,6 +779,7 @@ class MapWorkspace(QMainWindow,MapTools):
         self.actions["Paste"].setEnabled(bool(page and self.clip and not page.doc.read_only))
         self.update_tools()
         self.filter_blocks()
+        self.update_minimap()
         if not page:
             self.properties.setPlainText("Select a map in the explorer.")
             return

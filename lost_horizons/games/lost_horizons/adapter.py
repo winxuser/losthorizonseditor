@@ -459,7 +459,8 @@ def preview_map_colors(root, tileset, stage, map_name, entries):
 def sprite_preview_colors(root, path, map_name, tileset, stage, entries, *,
                           selected, overworld_edits, overworld_colors, **edits):
     assignments, symbols, rows = lh_overworld_data(root, path)
-    symbol = next(iter(assignments.values()))[3]
+    sprite_symbol = edits.get("sprite_symbol")
+    symbol = assignments[sprite_symbol][3] if sprite_symbol else next(iter(assignments.values()))[3]
     if selected and overworld_edits:
         symbol = next(iter(overworld_edits.values()))
     context = "Normal"

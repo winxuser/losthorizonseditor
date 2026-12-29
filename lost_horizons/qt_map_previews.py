@@ -113,3 +113,32 @@ class ConnectionPreview(QWidget):
             draw_map(p,entry,data,blocks,r)
             p.setPen(QPen(QColor(color),2))
             p.drawRect(r)
+
+
+class MiniMap(MapPreview):
+    """Overview with a block-coordinate viewport indicator."""
+
+    def __init__(self,parent=None):
+        super().__init__(parent)
+        self.visible_rect=QRectF()
+        self.setToolTip("Click the map to navigate. The outline marks the visible canvas.")
+
+    def set_viewport(self,rect):
+        self.visible_rect=rect
+        self.update()
+
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        if not self.entry or self.map_rect.isEmpty():
+            return
+        r=self.map_rect
+        view=self.visible_rect.intersected(QRectF(0,0,self.entry.width,self.entry.height))
+        if view.isEmpty():
+            return
+        sx,sy=r.width()/self.entry.width,r.height()/self.entry.height
+        p=QPainter(self)
+        box=QRectF(r.x()+view.x()*sx,r.y()+view.y()*sy,view.width()*sx,view.height()*sy)
+        p.setPen(QPen(QColor("#222222"),3))
+        p.drawRect(box)
+        p.setPen(QPen(QColor("#ffca57"),1.5))
+        p.drawRect(box)

@@ -92,6 +92,7 @@ class MapTools:
         add("Connections…",self.connections_dialog,self.retail)
         add("Resize map…",self.resize_dialog,self.retail)
         add("Replace blocks…",self.replace_blocks_dialog)
+        add("Validate project…",self.validate_project,needs_map=False)
         add("Edit properties…",self.properties_dialog,self.retail)
         from .profiles import detect_profile,get_game
         try:
