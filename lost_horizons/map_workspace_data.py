@@ -262,6 +262,39 @@ class MapDocument:
             return
         self.data[y*self.entry.width+x] = self.brush
 
+    def brush_rectangle(self,x,y,size=1):
+        """Paint a square clipped at map boundaries; one stroke keeps one undo."""
+        if not 1<=size<=8 or not (0<=x<self.entry.width and 0<=y<self.entry.height and 0<=self.brush<self.count):
+            return None
+        if not self.begin():
+            return None
+        w,h=self.entry.width,self.entry.height
+        x0,y0=max(0,x-(size-1)//2),max(0,y-(size-1)//2)
+        x1,y1=min(w,x+size//2+1),min(h,y+size//2+1)
+        for row in range(y0,y1):
+            start=row*w+x0
+            self.data[start:start+x1-x0]=bytes([self.brush])*(x1-x0)
+        return x0,y0,x1-x0,y1-y0
+
+    def replace_blocks(self,old,new,selection=None):
+        """Replace matching block IDs in a map or selection as one undo operation."""
+        if not 0<=old<=255 or not 0<=new<self.count:
+            raise ValueError("Invalid source or replacement block ID.")
+        x,y,w,h=selection or (0,0,self.entry.width,self.entry.height)
+        self.copy_rectangle(x,y,w,h)  # validate bounds
+        if not self.begin():
+            raise ValueError("Map layout is read-only.")
+        width=self.entry.width
+        changed=0
+        for dy in range(h):
+            for dx in range(w):
+                i=(y+dy)*width+x+dx
+                if self.data[i]==old and old!=new:
+                    self.data[i]=new
+                    changed+=1
+        self.finish()
+        return changed
+
     def finish(self):
         if self.stroke is not None:
             if self.stroke!=self.data:

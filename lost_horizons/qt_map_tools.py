@@ -14,6 +14,7 @@ from .map_workspace_data import RetailMapSource
 from .map_workspace_tools import (add_event_plan, available_tilesets, border_row,
     event_edit_plan, event_rows, map_resize_plan, properties_plan, safe_choices, song_row)
 from .profiles import map_operation_allowed
+from .qt_map_previews import MapPreview, ConnectionPreview
 from .source_io import source_path, write_resize
 
 
@@ -90,6 +91,7 @@ class MapTools:
         add("Link warps…",self.link_warps_dialog,self.retail)
         add("Connections…",self.connections_dialog,self.retail)
         add("Resize map…",self.resize_dialog,self.retail)
+        add("Replace blocks…",self.replace_blocks_dialog)
         add("Edit properties…",self.properties_dialog,self.retail)
         from .profiles import detect_profile,get_game
         try:
@@ -117,8 +119,10 @@ class MapTools:
         toolbar.addWidget(button)
 
     def update_tools(self):
-        for action,enabled,needs_map in self.tool_actions.values():
-            action.setEnabled(enabled and (bool(self.current()) or not needs_map))
+        for label,(action,enabled,needs_map) in self.tool_actions.items():
+            page=self.current()
+            action.setEnabled(enabled and (bool(page) or not needs_map)
+                              and not (label=="Replace blocks…" and page and page.doc.read_only))
 
     def prepare_source_edit(self,needs_map=True):
         if needs_map and not self.current():
@@ -177,7 +181,7 @@ class MapTools:
             QMessageBox.warning(self,"Map tools",str(exc))
             return None
 
-    def events_dialog(self,position=None):
+    def events_dialog(self,position=None,event_index=None):
         if not self.event_editable or not self.prepare_source_edit():
             return
         page=self.current()
@@ -185,6 +189,16 @@ class MapTools:
         def run():
             raw=entry.events.read_bytes()
             rows=event_rows(self.source,entry,raw)
+            if event_index is not None:
+                from .map_workspace_data import literal_events
+                if (literal_events(entry.events)[0]!=page.events or len(rows)!=len(page.events)
+                        or not 0<=event_index<len(rows)):
+                    raise ValueError("Events changed or were not fully recognised. Reopen the map.")
+                row=rows[event_index]
+                if row[4:]!=position or row[1]!=page.events[event_index].kind:
+                    raise ValueError("Event row does not match preview.")
+                self.edit_event_dialog(entry,raw,row)
+                return
             d=QDialog(self)
             d.setWindowTitle("Events — "+entry.name)
             d.resize(680,420)
@@ -236,8 +250,9 @@ class MapTools:
         def run():
             d=MapForm(self,"Add event","NPCs and signs get a dummy text script. Trainer and item placeholders are inert until configured in source. Warps must target an existing destination warp.")
             kind=d.choice("Type",["NPC","Sign","Warp","Trainer","Item"])
-            x=d.number("X",0,0,min(e.width*2-1,251))
-            y=d.number("Y",0,0,min(e.height*2-1,251))
+            px,py=self.current().focus_event or (0,0)
+            x=d.number("X",px,0,min(e.width*2-1,251))
+            y=d.number("Y",py,0,min(e.height*2-1,251))
             target=d.choice("Warp destination",sorted(self.source.entries),e.name)
             warp=d.number("Destination warp",1,1,255)
             def toggle():
@@ -249,6 +264,23 @@ class MapTools:
                 self.commit_plan("Add event",add_event_plan(self.source,e,kind.currentText(),x.value(),y.value(),target.currentText(),warp.value()))
         self.guarded(run)
 
+    def preview_map_data(self,name,cache):
+        if name not in cache:
+            from .qt_map_workspace import pixmap
+            page=self.current()
+            entry=self.source.entries[name]
+            if page and page.doc.entry.name==name:
+                cache[name]=(entry,bytes(page.doc.data),page.blocks)
+            else:
+                images,_=self.source.blocks(entry,page.stage.currentText(),page.weather.currentText())
+                data=entry.path.read_bytes()
+                if len(data)!=entry.width*entry.height:
+                    raise ValueError("Map size changed.")
+                cache[name]=(entry,data,[pixmap(im) for im in images])
+            if len(cache)>8:
+                cache.pop(next(iter(cache)))
+        return cache[name]
+
     def link_warps_dialog(self):
         if not self.retail or not self.prepare_source_edit():
             return
@@ -258,15 +290,37 @@ class MapTools:
             if not targets:
                 raise ValueError("No other maps.")
             d=MapForm(self,"Link reciprocal warps","Creates a new warp on each map without renumbering existing events. Coordinates use 16-pixel event squares.")
-            ax=d.number("Source X",0,0,min(e.width*2-1,251))
-            ay=d.number("Source Y",0,0,min(e.height*2-1,251))
+            px,py=self.current().focus_event or (0,0)
+            ax=d.number("Source X",px,0,min(e.width*2-1,251))
+            ay=d.number("Source Y",py,0,min(e.height*2-1,251))
             target=d.choice("Destination map",targets)
             bx=d.number("Destination X",0,0,251)
             by=d.number("Destination Y",0,0,251)
+            cache={}
+            source_view,target_view=MapPreview(),MapPreview()
+            d.form.addRow("Source (click tile)",source_view)
+            d.form.addRow("Destination (click tile)",target_view)
+            d.resize(650,700)
+            try:
+                source_view.set_map(*self.preview_map_data(e.name,cache))
+            except ERRORS as exc:
+                source_view.clear(str(exc))
+            def mark():
+                source_view.set_marker(ax.value(),ay.value())
+                target_view.set_marker(bx.value(),by.value())
             def limits():
                 t=self.source.entries[target.currentText()]
                 bx.setMaximum(min(t.width*2-1,251))
                 by.setMaximum(min(t.height*2-1,251))
+                try:
+                    target_view.set_map(*self.preview_map_data(t.name,cache))
+                except ERRORS as exc:
+                    target_view.clear(str(exc))
+                mark()
+            source_view.picked.connect(lambda x,y:(ax.setValue(x),ay.setValue(y)))
+            target_view.picked.connect(lambda x,y:(bx.setValue(x),by.setValue(y)))
+            for field in (ax,ay,bx,by):
+                field.valueChanged.connect(mark)
             target.currentTextChanged.connect(limits)
             limits()
             if d.run():
@@ -288,6 +342,19 @@ class MapTools:
             target=d.choice("Neighbour",targets)
             offset=d.number("Offset (blocks)",0,-63,63)
             remove=d.check("Remove existing connection")
+            preview=ConnectionPreview()
+            d.form.addRow("Alignment preview",preview)
+            legend=QLabel("Blue: current map · Amber: neighbour")
+            d.form.addRow(legend)
+            cache={}
+            d.resize(650,580)
+            def redraw():
+                try:
+                    preview.set_maps(self.preview_map_data(e.name,cache),
+                                     self.preview_map_data(target.currentText(),cache),
+                                     direction.currentText(),offset.value())
+                except ERRORS as exc:
+                    preview.clear(str(exc))
             def load():
                 old=header.connections.get(direction.currentText())
                 if old:
@@ -296,7 +363,10 @@ class MapTools:
                 else:
                     remove.setChecked(False)
                 remove.setEnabled(bool(old))
+                redraw()
             direction.currentTextChanged.connect(load)
+            target.currentTextChanged.connect(redraw)
+            offset.valueChanged.connect(redraw)
             load()
             if d.run():
                 chosen=direction.currentText()

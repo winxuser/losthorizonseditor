@@ -246,3 +246,39 @@ def properties_plan(source,entry,tileset,border,music):
             sl[index]=sl[index].replace(old,music,1)
             changes[path]=(raw,"".join(sl).encode())
     return changes
+
+
+def warp_destination(source,entry,event_index):
+    """Resolve only literal, unambiguous retail warp targets; never guess LAST_MAP."""
+    if not isinstance(source,RetailMapSource):
+        raise ValueError("Warp navigation is not verified for this engine.")
+    events=literal_table(entry.events.read_bytes())
+    if not 0<=event_index<len(events) or events[event_index][1]!="warp_event":
+        raise ValueError("Select a warp.")
+    args=events[event_index][3]
+    if args[2] in ("LAST_MAP","-1"):
+        raise ValueError("This entrance returns to the runtime LAST_MAP, not a fixed map.")
+    group=args[4] if len(args)==5 else entry.group
+    candidates=[e for e in source.entries.values() if e.constant==args[2] and e.group==group]
+    if len(candidates)!=1:
+        raise ValueError("Warp destination is not uniquely registered.")
+    target=candidates[0]
+    warps=[r for r in literal_table(target.events.read_bytes()) if r[1]=="warp_event"]
+    ordinal=int(args[3].replace("$","0x"),0)
+    if not 1<=ordinal<=len(warps):
+        raise ValueError("Destination warp index is outside its literal table.")
+    row=warps[ordinal-1]
+    if not (0<=row[4]<target.width*2 and 0<=row[5]<target.height*2):
+        raise ValueError("Destination warp is outside its map.")
+    return target,row[4],row[5]
+
+
+def connection_positions(source_size,target_size,direction,offset):
+    """Return source and neighbour origins in block units using connection offset."""
+    aw,ah=source_size
+    bw,bh=target_size
+    pos={"north":(offset,-bh),"south":(offset,ah),"west":(-bw,offset),"east":(aw,offset)}
+    if direction not in pos or min(aw,ah,bw,bh)<=0:
+        raise ValueError("Invalid connection geometry.")
+    x,y=pos[direction]
+    return (-min(0,x),-min(0,y)),(x-min(0,x),y-min(0,y))

@@ -339,7 +339,12 @@ migration includes:
 - Searchable map explorer, grouped by source region where applicable and by area type.
 - Multiple map tabs with independent layout undo/redo, paint, flood fill,
   rectangle selection, copy/paste, pan, zoom and right-click block sampling.
+  Brush sizes from 1×1 to 8×8 have a clipped footprint preview; Ctrl+wheel
+  changes canvas zoom. Each drag is one undo operation.
 - Dockable block palette, map properties, block usage and engine limits.
+  Filter the palette by hexadecimal ID or usage in the current map, and choose
+  its thumbnail size. Replace matching block IDs in the map or selection from
+  Map tools (one layout undo operation).
 - Tile collision tint and base walking overlays where the source collision table
   is recognised.
 - Warp, sign, NPC and connection overlays; optional player sprite preview
@@ -353,12 +358,17 @@ migration includes:
 Layout painting writes the existing .blk files, not a compiled ROM.
 The **Map tools** menu now includes:
 
-- Edit existing event positions and supported arguments; click an event tile
-  in Events mode to open the list. Text IDs and event numbering are preserved.
-  Space World supports coordinate edits only.
+- An Events & connections dock lists event coordinates and neighbours.
+  Click a tile in Events mode to select its marker, use Edit to change supported
+  arguments, or Go to destination to open a recognised connected map or fixed
+  warp target. Runtime LAST_MAP and ambiguous/conditional warp tables are not
+  guessed. Text IDs and event numbering are preserved. Space World supports
+  coordinate edits only.
 - Add NPC/sign/warp events (trainer and item templates are inert placeholders),
-  create reciprocal warp pairs and edit reciprocal map connections for retail
-  Gen I-style sources.
+  create reciprocal warp pairs using clickable map previews, and edit reciprocal
+  map connections with an offset/alignment preview for retail Gen I-style
+  sources. The previews show layout geometry; the source writer still validates
+  the connection rules.
 - Resize from each edge, with map-buffer, event-coordinate and connection
   validation; edit the tileset, border block and existing music assignment.
 - Open wild encounter tables for the current map in supported modules;
