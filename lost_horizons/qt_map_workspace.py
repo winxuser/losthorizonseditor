@@ -8,7 +8,9 @@ from PySide6.QtWidgets import (
     QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QToolButton, QMenu,
 )
 
-from .map_workspace_data import MapDocument, literal_events, save_documents
+from .map_workspace_data import MapDocument, RetailMapSource, literal_events, save_documents
+from .qt_map_tools import MapTools
+from .tilesets import Collision, walk_edge
 
 
 def pixmap(image):
@@ -38,6 +40,19 @@ class MapItem(QGraphicsItem):
                     painter.drawPixmap(x*32, y*32, page.blocks[b])
                 else:
                     painter.fillRect(x*32, y*32, 32, 32, QColor("#df39bc"))
+                if page.collision is not None and page.collision_mode.currentText()=="Tiles" and b<len(page.blocks):
+                    tiles,allowed=page.collision
+                    for i,t in enumerate(tiles[b*16:b*16+16]):
+                        painter.fillRect(x*32+(i%4)*8,y*32+(i//4)*8,8,8,
+                                         QColor(40,200,95,100) if t in allowed else QColor(225,45,55,115))
+                if page.collision is not None and page.collision_mode.currentText()=="Walking":
+                    tiles,allowed=page.collision
+                    for tx,ty in ((0,1),(2,1),(0,3),(2,3)):
+                        cx,cy=x*32+tx*8+4,y*32+ty*8+4
+                        for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
+                            result=walk_edge(page.doc.data,e.width,e.height,tiles,allowed,x*4+tx,y*4+ty,dx,dy)
+                            painter.setPen(QPen(QColor("#aaa" if result is None else "#2be879" if result else "#ff5252"),1.5))
+                            painter.drawLine(cx+dx*2,cy+dy*2,cx+dx*7,cy+dy*7)
                 if page.layers["Grid"].isChecked():
                     painter.setPen(QPen(QColor(0,0,0,90), 0))
                     painter.drawRect(x*32, y*32, 32, 32)
@@ -57,6 +72,10 @@ class MapItem(QGraphicsItem):
             for direction in page.connections:
                 if direction.lower() in edges:
                     painter.drawLine(*edges[direction.lower()])
+        if page.selection:
+            x,y,w,h=page.selection
+            painter.setPen(QPen(QColor("#ffca57"),2))
+            painter.drawRect(QRectF(x*32+1,y*32+1,w*32-2,h*32-2))
         if page.layers["Player"].isChecked() and page.player_image is not None:
             x,y = page.player_position
             painter.drawPixmap(x*16,y*16,page.player_image)
@@ -73,6 +92,7 @@ class MapView(QGraphicsView):
         self.setMouseTracking(True)
         self.setTransformationAnchor(self.ViewportAnchor.AnchorUnderMouse)
         self.last = None
+        self.anchor = None
 
     def cell(self,event,size=32):
         point = self.mapToScene(event.position().toPoint())
@@ -92,6 +112,17 @@ class MapView(QGraphicsView):
                 p.player_position = self.cell(event,16)
                 self.item.update()
                 return
+            if p.mode.currentText()=="Select":
+                self.anchor=(x,y)
+                p.selection=(x,y,1,1)
+                p.refresh()
+                return
+            if p.mode.currentText()=="Paste":
+                p.paste_requested.emit(x,y)
+                return
+            if p.mode.currentText()=="Events":
+                p.event_requested.emit(self.cell(event,16))
+                return
             if p.mode.currentText()=="Fill":
                 p.doc.fill(x,y)
                 p.refresh()
@@ -109,6 +140,11 @@ class MapView(QGraphicsView):
         p = self.page
         e = p.doc.entry
         inside = 0<=x<e.width and 0<=y<e.height
+        if self.anchor is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            ax,ay=self.anchor
+            x,y=max(0,min(x,e.width-1)),max(0,min(y,e.height-1))
+            p.selection=(min(ax,x),min(ay,y),abs(x-ax)+1,abs(y-ay)+1)
+            p.refresh()
         if self.last is not None:
             if not event.buttons() & Qt.MouseButton.LeftButton:
                 self.finish()
@@ -134,6 +170,9 @@ class MapView(QGraphicsView):
             self.page.refresh()
 
     def mouseReleaseEvent(self,event):
+        if event.button()==Qt.MouseButton.LeftButton and self.anchor is not None:
+            self.anchor=None
+            return
         if event.button()==Qt.MouseButton.LeftButton and self.last is not None:
             self.finish()
             return
@@ -144,20 +183,28 @@ class MapPage(QWidget):
     changed = Signal()
     preview_changed = Signal()
     brush_changed = Signal(int)
+    event_requested = Signal(object)
+    paste_requested = Signal(int,int)
 
     def __init__(self,doc):
         super().__init__()
         self.doc = doc
-        self.events,self.event_note = literal_events(doc.entry.events)
-        self.details,self.connections = doc.source.metadata(doc.entry)
+        self.load_metadata()
         self.blocks = []
+        self.selection = None
+        self.collision = None
+        if isinstance(doc.source,RetailMapSource):
+            try:
+                self.collision=(doc.source.block_document(doc.entry).t,Collision(doc.source.root,doc.entry.tileset).tiles)
+            except (OSError,ValueError,KeyError,IndexError):
+                pass
         self.player_image = None
         self.player_position = (doc.entry.width,doc.entry.height)
         self.layers = {}
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
         self.mode = QComboBox()
-        self.mode.addItems(["Paint","Fill","Pan"])
+        self.mode.addItems(["Paint","Fill","Select","Paste","Events","Pan"])
         self.zoom = QComboBox()
         self.zoom.addItems(["50%","100%","150%","200%","300%","400%"])
         self.zoom.setCurrentText("200%")
@@ -168,6 +215,12 @@ class MapPage(QWidget):
         for label,control in (("Tool",self.mode),("Zoom",self.zoom)):
             controls.addWidget(QLabel(label))
             controls.addWidget(control)
+        self.collision_mode=QComboBox()
+        self.collision_mode.addItems(["Off","Tiles","Walking"])
+        self.collision_mode.setEnabled(self.collision is not None)
+        self.collision_mode.setToolTip("Base walking only: green allowed, red blocked, gray unknown. Scripted restrictions are not shown.")
+        controls.addWidget(QLabel("Collision"))
+        controls.addWidget(self.collision_mode)
         controls.addStretch()
         layout.addLayout(controls)
         previews = QHBoxLayout()
@@ -198,6 +251,7 @@ class MapPage(QWidget):
         self.hover = QLabel("Right-click to sample a block. Shift-click to position the preview player.")
         self.hover.setWordWrap(True)
         layout.addWidget(self.hover)
+        self.collision_mode.currentTextChanged.connect(self.layer_changed)
         self.zoom.currentTextChanged.connect(self.set_zoom)
         self.mode.currentTextChanged.connect(self.set_mode)
         self.stage.currentTextChanged.connect(self.reload_preview)
@@ -207,6 +261,10 @@ class MapPage(QWidget):
         if doc.read_only:
             self.mode.setCurrentText("Pan")
             self.mode.setEnabled(False)
+
+    def load_metadata(self):
+        self.events,self.event_note=literal_events(self.doc.entry.events)
+        self.details,self.connections=self.doc.source.metadata(self.doc.entry)
 
     def set_zoom(self,value):
         factor = int(value.rstrip("%"))/100
@@ -255,7 +313,7 @@ class MapPage(QWidget):
         self.changed.emit()
 
 
-class MapWorkspace(QMainWindow):
+class MapWorkspace(QMainWindow,MapTools):
     saved = Signal()
     legacy_requested = Signal()
 
@@ -263,6 +321,7 @@ class MapWorkspace(QMainWindow):
         super().__init__()
         self.setWindowFlags(Qt.WindowType.Widget)
         self.source = source
+        self.clip = None
         self.tabs = QTabWidget()
         self.tabs.setTabsClosable(True)
         self.tabs.tabCloseRequested.connect(self.close_map)
@@ -274,13 +333,15 @@ class MapWorkspace(QMainWindow):
         for label,callback,shortcut in (
             ("Save map",self.save_current,"Ctrl+S"),("Save all",self.save_all,"Ctrl+Shift+S"),
             ("Undo",self.undo,"Ctrl+Z"),("Redo",self.redo,"Ctrl+Y"),
+            ("Copy",self.copy_selection,"Ctrl+C"),("Paste",self.paste_mode,"Ctrl+V"),
         ):
             action = toolbar.addAction(label,callback)
             action.setShortcut(shortcut)
             action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             self.actions[label] = action
         toolbar.addSeparator()
-        toolbar.addAction("Legacy map tools…",self.legacy_requested.emit)
+        self.add_map_tools(toolbar)
+        toolbar.addAction("Legacy…",self.legacy_requested.emit)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Filter maps")
         self.tree = QTreeWidget()
@@ -368,6 +429,8 @@ class MapWorkspace(QMainWindow):
         page.changed.connect(self.update_state)
         page.preview_changed.connect(self.current_changed)
         page.brush_changed.connect(self.palette.setCurrentRow)
+        page.event_requested.connect(self.events_dialog)
+        page.paste_requested.connect(self.paste_at)
         self.tabs.addTab(page,name)
         self.tabs.setCurrentWidget(page)
         return page
@@ -403,6 +466,9 @@ class MapWorkspace(QMainWindow):
         self.actions["Save all"].setEnabled(any(p.doc.dirty for p in self.pages()))
         self.actions["Undo"].setEnabled(bool(page and page.doc.undo))
         self.actions["Redo"].setEnabled(bool(page and page.doc.redo))
+        self.actions["Copy"].setEnabled(bool(page and page.selection))
+        self.actions["Paste"].setEnabled(bool(page and self.clip and not page.doc.read_only))
+        self.update_tools()
         if not page:
             self.properties.setPlainText("Select a map in the explorer.")
             return
@@ -421,8 +487,53 @@ class MapWorkspace(QMainWindow):
         if page.event_note:
             lines.append(page.event_note)
         lines.append("\n"+str(e.path.relative_to(self.source.root)))
-        lines.append("\nRead-only properties and event overlays. Use legacy tools for advanced editing.")
+        lines.append("\nUse Map tools to edit source properties and events.")
         self.properties.setPlainText("\n".join(lines))
+
+    def copy_selection(self):
+        page=self.current()
+        if page and page.selection:
+            self.clip=page.doc.copy_rectangle(*page.selection)
+            self.statusBar().showMessage(f"Copied {self.clip[1]} × {self.clip[2]} blocks",4000)
+            self.update_state()
+
+    def paste_mode(self):
+        if self.current() and self.clip and not self.current().doc.read_only:
+            self.current().mode.setCurrentText("Paste")
+
+    def paste_at(self,x,y):
+        page=self.current()
+        if page and self.clip:
+            try:
+                page.doc.paste_rectangle(x,y,self.clip)
+            except ValueError as exc:
+                QMessageBox.warning(self,"Paste blocks",str(exc))
+                return
+            page.refresh()
+
+    def reload_after_plan(self,open_name=None):
+        current=self.current().doc.entry.name if self.current() else None
+        self.source.refresh_catalog()
+        self.populate_tree()
+        reopen=[]
+        for page in self.pages():
+            entry=self.source.entries.get(page.doc.entry.name)
+            if entry!=page.doc.entry or (entry and entry.path.read_bytes()!=page.doc.saved):
+                index=self.tabs.indexOf(page)
+                self.tabs.removeTab(index)
+                page.deleteLater()
+                if entry:
+                    reopen.append(entry.name)
+            else:
+                page.load_metadata()
+                page.reload_preview()
+                page.refresh()
+        for name in reopen:
+            self.open_map(name)
+        target=open_name or current
+        if target in self.source.entries:
+            self.open_map(target)
+        self.current_changed()
 
     def undo(self):
         if self.current():

@@ -286,6 +286,26 @@ class MapDocument:
                         pending.append((nx,ny))
         self.finish()
 
+    def copy_rectangle(self,x,y,w,h):
+        if not (0<=x and 0<=y and w>0 and h>0 and x+w<=self.entry.width and y+h<=self.entry.height):
+            raise ValueError("Select a rectangle inside the map.")
+        width=self.entry.width
+        return (self.entry.tileset,w,h,bytes(self.data[(y+dy)*width+x+dx] for dy in range(h) for dx in range(w)))
+
+    def paste_rectangle(self,x,y,clip):
+        tileset,w,h,data=clip
+        if tileset!=self.entry.tileset or len(data)!=w*h or any(b>=self.count for b in data):
+            raise ValueError("Clipboard blocks do not match this tileset.")
+        if not (0<=x and 0<=y and w>0 and h>0 and x+w<=self.entry.width and y+h<=self.entry.height):
+            raise ValueError("Paste would extend outside the map.")
+        if not self.begin():
+            raise ValueError("Map layout is read-only.")
+        width=self.entry.width
+        for dy in range(h):
+            start=(y+dy)*width+x
+            self.data[start:start+w]=data[dy*w:(dy+1)*w]
+        self.finish()
+
     def history(self,redo=False):
         self.finish()
         src,dst = (self.redo,self.undo) if redo else (self.undo,self.redo)

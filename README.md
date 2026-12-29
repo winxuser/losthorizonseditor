@@ -337,9 +337,11 @@ PokéRed-GBC, Lost Horizons and Space World 1997 modules when present. Its first
 migration includes:
 
 - Searchable map explorer, grouped by source region where applicable and by area type.
-- Multiple map tabs with independent undo/redo, paint, flood fill, pan, zoom and
-  right-click block sampling.
-- Dockable block palette and read-only map properties, block usage and engine limits.
+- Multiple map tabs with independent layout undo/redo, paint, flood fill,
+  rectangle selection, copy/paste, pan, zoom and right-click block sampling.
+- Dockable block palette, map properties, block usage and engine limits.
+- Tile collision tint and base walking overlays where the source collision table
+  is recognised.
 - Warp, sign, NPC and connection overlays; optional player sprite preview
   (Shift-click to position it). Events with unsupported source expressions may
   not be shown.
@@ -348,13 +350,34 @@ migration includes:
 - Save map / Save all with backups, external-change checks, shared-layout
   protection and unsaved-change prompts.
 
-Layout painting writes the existing .blk files, not a compiled ROM. Advanced
-operations (event editing, map registration, resizing, connections and map-specific
-settings) remain in **Legacy map tools…**, with the original per-module permissions.
-Other editors still open in separate Tkinter windows. Switching to these requires
-saving or discarding open native map changes; close the legacy editor before
-switching projects or opening another editor. Custom modules can stay on the
-legacy map editor until they provide a native map source adapter.
+Layout painting writes the existing .blk files, not a compiled ROM.
+The **Map tools** menu now includes:
+
+- Edit existing event positions and supported arguments; click an event tile
+  in Events mode to open the list. Text IDs and event numbering are preserved.
+  Space World supports coordinate edits only.
+- Add NPC/sign/warp events (trainer and item templates are inert placeholders),
+  create reciprocal warp pairs and edit reciprocal map connections for retail
+  Gen I-style sources.
+- Resize from each edge, with map-buffer, event-coordinate and connection
+  validation; edit the tileset, border block and existing music assignment.
+- Open wild encounter tables for the current map in supported modules;
+  edit rates, levels and species or create an independent table.
+- Lost Horizons only: edit eight BG palette slot assignments, create interiors
+  or Region 2 outdoor maps, duplicate and delete maps, using existing
+  source-registration rules.
+
+Structural operations require saved layouts first, show a confirmation, and
+write source changes with backups. They are not part of layout Undo.
+Unsupported conditional event tables, shared-layout resizing and unknown
+source formats are refused rather than guessed. Review scripts and rebuild
+after structural changes. **Legacy…** remains available for advanced
+operations and unsupported formats with the original module permissions.
+Other editors still open in separate Tkinter windows. Switching to these
+requires saving or discarding open native map changes; close the legacy
+editor before switching projects or opening another editor. Custom modules
+can stay on the legacy map editor until they provide a native map source
+adapter.
 
 The normal command `python3 lost_horizons_editor.py` still opens the original
 interface. Existing Windows/Linux release packaging is unchanged and excludes the

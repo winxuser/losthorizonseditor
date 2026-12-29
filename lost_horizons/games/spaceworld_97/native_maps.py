@@ -12,6 +12,8 @@ from .adapter import pokemon_palette_choices
 
 
 class PrototypeMapSource:
+    profile = "spaceworld_97"
+
     def __init__(self,root):
         self.root = Path(root).resolve()
         self.colors = {"DMG grayscale":DMG}

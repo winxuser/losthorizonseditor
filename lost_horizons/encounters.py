@@ -112,6 +112,11 @@ class EncounterSource:
         return old, raw.encode()
 
     def create(self, name, species):
+        write_resize(self.create_plan(name,species))
+
+    def create_plan(self, name, species):
+        if any(p.read_bytes()!=original for p,original in self.originals.items()):
+            raise ValueError("Encounter sources changed externally; reopen the editor.")
         if name not in self.maps or species not in self.species:
             raise ValueError("Select a valid map and Pokémon.")
         entry = self.maps[name]
@@ -130,8 +135,8 @@ class EncounterSource:
             data += "".join(f"\tdb 5, {species}\n" for _ in range(self.slots))
             pos = ends[0].start()
             line = f'INCLUDE "{path.relative_to(self.root).as_posix()}"\n'
-            write_resize({main: self.change(main, raw[:pos]+line+raw[pos:]),
-                          path: (None, data.encode())})
+            return {main: self.change(main, raw[:pos]+line+raw[pos:]),
+                    path: (None, data.encode())}
         else:
             if not entry or name not in self.pointers:
                 raise ValueError("Cannot locate the registered wild-data pointer.")
@@ -153,7 +158,7 @@ class EncounterSource:
                 raw = self.files[path]
                 changes = {main:self.change(main,new_main),
                            path:self.change(path,raw.rstrip()+body)}
-            write_resize(changes)
+            return changes
 
     def shared(self, name):
         entry = self.maps[name]
@@ -206,6 +211,12 @@ class EncounterSource:
         return result
 
     def save(self, section, rates, rows, values):
+        changes=self.save_plan(section,rates,rows,values)
+        if changes:
+            write_resize(changes)
+        return bool(changes)
+
+    def save_plan(self, section, rates, rows, values):
         _, path, rate_span, old_rates, start, end = section
         if len(rates) != len(old_rates) or len(rows) != len(values):
             raise ValueError("Encounter table shape changed.")
@@ -250,9 +261,7 @@ class EncounterSource:
         new = raw
         for a, b, val in sorted(edits, reverse=True):
             new = new[:a] + val + new[b:]
-        if new != raw:
-            write_resize({path: self.change(path,new)})
-        return new != raw
+        return {path: self.change(path,new)} if new!=raw else {}
 
 
 class EncounterEditor:
