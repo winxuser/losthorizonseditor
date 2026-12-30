@@ -5,6 +5,7 @@ from tkinter import messagebox, ttk
 
 from .source_io import write_resize
 from .theme import modal_grab
+from .tile_usage import inspect_tiles
 from .unused_assets import plan_cleanup, plan_project_cleanup
 
 
@@ -88,6 +89,40 @@ def open_cleanup(app):
         return dict(remove_blocks=blocks.get(), remove_tiles=tiles.get(),
                     keep_blocks=parse_keep_ids(keep_blocks.get()),
                     keep_tiles=parse_keep_ids(keep_tiles.get()))
+
+    def inspect_usage():
+        invalidate()
+        try:
+            settings = parameters()
+            settings.pop("remove_tiles")
+            sheets = inspect_tiles(root, selected.get(), features, **settings)
+        except (OSError, ValueError) as exc:
+            show([str(exc)])
+            return
+        lines = [f"Tile usage: {selected.get()}",
+                 "Counts are metatile cells, not map placements. Possible counts refer to remaining cells with unresolved bank or sheet ownership. Remaining assumes the "
+                 "project-wide block cleanup option above. Nothing is written.",
+                 "Candidate / Marked X = no saved references found; After cleanup = "
+                 "only unused blocks still refer to this slot. Review protected IDs "
+                 "and custom scripts before drawing. Identical pixels are not necessarily "
+                 "interchangeable (collision, attributes and runtime tile IDs can differ)."]
+        for sheet in sheets:
+            lines.extend(("", f"{sheet.path.name} — VRAM bank "
+                          + "/".join(map(str, sheet.banks)),
+                          "Shared by: " + (", ".join(sheet.owners) or "unresolved")))
+            for status in ("Candidate", "Marked X", "After cleanup", "Protected",
+                           "Referenced", "Padding", "Padding / review", "Review"):
+                ids = [slot.id for slot in sheet.slots if slot.status == status]
+                if ids:
+                    lines.append(f"{status} ({len(ids)}): {format_ids(ids)}")
+            lines.extend(("", "ID    Saved    Remaining    Possible    Status / Identical pixels"))
+            for slot in sheet.slots:
+                duplicates = (" / same as " + format_ids(slot.duplicates)) if slot.duplicates else ""
+                lines.append(f"{slot.id:02X}    {slot.cells:5}    {slot.remaining:9}    "
+                             f"{slot.possible:8}    {slot.status}{duplicates}")
+            if sheet.warnings:
+                lines.extend(("", "Review:", *sheet.warnings))
+        show(lines)
 
     def preview_selected():
         nonlocal preview
@@ -203,6 +238,8 @@ def open_cleanup(app):
             lines.append(f"{path.name} build padding kept blank: {format_ids(ids)}")
         show(lines + ["", *(str(path.relative_to(root)) for path in current.changes)])
 
+    ttk.Button(options, text="Inspect tile usage", command=inspect_usage).grid(
+        row=0, column=2, padx=(8, 0))
     ttk.Button(footer, text="Scan all / preview cleanup", command=scan_all).pack(side="left")
     ttk.Button(footer, text="Preview cleanup", command=preview_selected).pack(side="left", padx=6)
     apply_button = ttk.Button(footer, text="Apply cleanup", command=apply, state="disabled")
