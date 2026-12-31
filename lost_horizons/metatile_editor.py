@@ -491,6 +491,13 @@ class App:
     def rgb_editor(self):
         if not self.game.FEATURES.edit_rgb or not self.doc:
             return
+        if hasattr(self.game, "sprite_palette_previews"):
+            from .palette_editor import PaletteEditor
+            win = tk.Toplevel(self.w)
+            PaletteEditor(win, self.root)
+            self.w.wait_window(win)
+            self.refresh_palette()
+            return
         sources = rgb_sources(self.root, self.profile)
         if not sources:
             messagebox.showinfo("RGB palettes", "No recognised source palette files.")

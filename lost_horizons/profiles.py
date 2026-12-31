@@ -9,6 +9,7 @@ from .source_io import asm_lines
 # Stable IDs and display names for the built-in game formats.
 BUILTIN_PROFILES = {
     "spaceworld_97": ("spaceworld_97", "Pokémon Gold / Silver — Space World 1997"),
+    "kanto_refined": ("kanto_refined", "Pokémon Red: Kanto Refined"),
     "vanilla": ("vanilla", "Pokémon Red / Blue"),
     "pokemon_yellow": ("yellow", "Pokémon Yellow"),
     "pokered_gbc": ("gbc", "PokéRed-GBC"),
@@ -40,6 +41,14 @@ def matches_spaceworld97(root):
     return path.is_file() and "pokegold-spaceworld.gb" in path.read_text(errors="replace")
 
 
+def matches_kanto_refined(root):
+    folder = root / "data/sgb"
+    return all((folder / name).is_file() for name in (
+        "sgb_palette_library.asm", "sgb_mon_palettes.asm",
+        "sgb_shiny_mon_palettes.asm", "sgb_map_palettes.asm",
+    ))
+
+
 def matches_vanilla(root):
     """Recognize the shared retail source layout used as the fallback."""
     return (root / "constants/map_constants.asm").is_file() and (root / "gfx/blocksets").is_dir()
@@ -69,6 +78,7 @@ def detect_profile(root):
         ("attributes", matches_attributes),
         ("yellow", matches_yellow),
         ("gbc", matches_gbc),
+        ("kanto_refined", matches_kanto_refined),
         ("vanilla", matches_vanilla),
     )
     for profile, adapter in reversed(tuple(adapters.items())):

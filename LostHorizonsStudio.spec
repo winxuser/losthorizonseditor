@@ -9,7 +9,7 @@ root = Path(SPECPATH)
 games = "lost_horizons.games"
 excluded_games = []
 if os.environ.get("LOST_HORIZONS_PUBLIC_BUILD") == "1":
-    excluded_games = [f"{games}.lost_horizons"]
+    excluded_games = [f"{games}.lost_horizons", f"{games}.kanto_refined"]
 
 analysis = Analysis(
     [str(root / "lost_horizons_editor.py")],

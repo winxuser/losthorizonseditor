@@ -27,6 +27,7 @@ Please note, this toolkit has been built with AI.
 | Pokémon Yellow (pret/pokeyellow) | Supported |
 | PokéRed-GBC (dannye/pokered-gbc) | Supported |
 | Pokémon Lost Horizons | Available when running from source |
+| Pokémon Red: Kanto Refined | Available when running from source |
 | Pokémon Gold / Silver Space World 1997 (pret/pokegold-spaceworld) | Initial prototype-specific support |
 
 Support may vary depending on the features and engine modifications present in each disassembly.
@@ -185,7 +186,9 @@ Download the appropriate x86-64 archive from the [v0.0.29 prerelease](https://gi
 
 Keep the `_internal` folder alongside the executable. Both builds include Python, Tk and Pillow. You still need a supported disassembly, plus RGBDS and the appropriate build tools if you compile your modified game.
 
-The public executables include Red/Blue, Yellow and PokéRed-GBC. The Lost Horizons adapter is available in the source checkout.
+The public executables include Red/Blue, Yellow and PokéRed-GBC. The Lost Horizons and Kanto Refined adapters are available in the source checkout and excluded from public release packages.
+
+The source-only Kanto Refined adapter detects its extended SGB palette library and uses the retail map, tileset, town map, sprite and encounter editors. It adds individual normal/shiny and trainer RGB palettes, alternate graphics-set filtering, per-map SGB palette assignments, move damage categories, signed move priorities and gender ratios. SGB map lighting is a shared colour preview rather than CGB per-tile attributes; alternate artwork availability still depends on the game's own build checks. The engine capacity view reports the fixed 512-entry SGB library. New map registration, VRAM bank 1 and the Lost Horizons party-icon editor remain disabled.
 
 The source-only Lost Horizons Party Icon Editor previews a six-member party, edits both icon animation frames, creates species-specific icons from the game’s fallback artwork, and edits normal/shiny Pokémon palettes. Party icons share their palettes with battle sprites. Rebuild the disassembly after saving; its existing icon generator registers new PNGs automatically.
 
@@ -333,7 +336,7 @@ selected installed game module. Capacity displays saved source only; open an RGB
 link map to inspect reported bank usage.
 
 The native **Map Editor** is available for the built-in Red/Blue, Yellow,
-PokéRed-GBC, Lost Horizons and Space World 1997 modules when present. Its first
+PokéRed-GBC, Lost Horizons, Kanto Refined and Space World 1997 modules when present. Its first
 migration includes:
 
 - Searchable map explorer, grouped by source region where applicable and by area type.

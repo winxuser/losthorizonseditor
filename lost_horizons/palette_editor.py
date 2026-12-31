@@ -320,6 +320,9 @@ class PaletteEditor:
                     name = doc.names[g]
                     # Prefer the exact assigned palette, then normal context.
                     exact = name == palette or name == "PAL_OW_" + palette.removeprefix("SPR_PAL_").replace("ORANGE", "RED")
+                    if palette.startswith("Native SGB "):
+                        mode, _, label = palette.removeprefix("Native SGB ").partition(" | ")
+                        exact = getattr(doc, "refined_kind", "") == mode and (not label or label == name)
                     matches.append((not exact, f, g))
         if matches:
             _, f, g = min(matches)

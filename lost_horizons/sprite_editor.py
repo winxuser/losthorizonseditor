@@ -68,6 +68,7 @@ class SpriteEditor:
         self.lh_dex = self.game.lh_dex_pictures(root, self.lh_pictures) if self.profile == "attributes" else {}
         self.lh_trainers = self.game.lh_trainer_pictures(root, self.lh_pictures) if self.profile == "attributes" else {}
         self.lh_graphics = tk.StringVar(value="Active GBC / Space World")
+        self.custom_graphics = tk.StringVar(value="All graphics")
         self.ow_assign = {}
         self.ow_edits = {}
         self.ow_entries = {}
@@ -137,6 +138,12 @@ class SpriteEditor:
                                     values=("Active GBC / Space World", "Unused / older graphics", "All graphics"))
             graphics.pack(fill="x")
             graphics.bind("<<ComboboxSelected>>", lambda _: self.filter())
+        if hasattr(self.game, "GRAPHICS_SETS"):
+            ttk.Label(left, text="Graphics set").pack(anchor="w", pady=(5, 0))
+            graphics = ttk.Combobox(left, textvariable=self.custom_graphics, state="readonly",
+                                    values=self.game.GRAPHICS_SETS)
+            graphics.pack(fill="x")
+            graphics.bind("<<ComboboxSelected>>", lambda _: self.filter())
         if self.profile == "gbc":
             gen2 = self.game.gbc_gen2(root)
             if gen2 is not None:
@@ -180,7 +187,7 @@ class SpriteEditor:
             self.swatch_buttons.append(button)
         assign_row = ttk.Frame(center)
         assign_row.pack(fill="x", pady=5)
-        ttk.Label(assign_row, text="In-game palette").pack(side="left")
+        ttk.Label(assign_row, text="Legacy fallback palette" if hasattr(self.game, "sprite_palette_previews") else "In-game palette").pack(side="left")
         self.assignment_box = ttk.Combobox(assign_row, textvariable=self.assigned,
                                             values=list(self.assignment_choices), state="disabled", width=24)
         self.assignment_box.pack(side="left", padx=5)
@@ -203,7 +210,9 @@ class SpriteEditor:
             self.ow_context_box.bind("<<ComboboxSelected>>", lambda _: self.lh_refresh())
             ttk.Label(center, text="Select a colour index, then edit its RGB. Save all writes to source.").pack(anchor="w")
         else:
-            ttk.Label(center, text="Existing palette assignments only; RGB colours are not edited.").pack(anchor="w", pady=5)
+            hint = ("Native RGB colours are editable in the Palette Editor." if self.game.FEATURES.edit_rgb
+                    else "Existing palette assignments only; RGB colours are not edited.")
+            ttk.Label(center, text=hint).pack(anchor="w", pady=5)
         viewport = ttk.Frame(center)
         viewport.pack(fill="both", expand=True)
         self.canvas = tk.Canvas(viewport, bg=theme.BG, highlightthickness=0)
@@ -535,6 +544,8 @@ class SpriteEditor:
                     (None, None, None, None, self.lh_dex[path]) if path in self.lh_dex else None)
                 if other and other[4] == species:
                     matches.append(path)
+        if hasattr(self.game, "paired_picture"):
+            matches = self.game.paired_picture(self.root, self.path, matches)
         if len(matches) != 1:
             messagebox.showinfo("Front / Back", "Could not find a unique matching picture.", parent=self.w)
             return
@@ -571,6 +582,8 @@ class SpriteEditor:
                 paths = [p for p in paths if picture(p) and p not in active]
         if self.profile == "gbc" and not self.show_inactive.get():
             paths = [p for p in paths if self.game.active_sprite_graphics(self.root, p)]
+        if hasattr(self.game, "graphics_set") and self.custom_graphics.get() != "All graphics":
+            paths = [p for p in paths if self.game.graphics_set(self.root, p) == self.custom_graphics.get()]
         self.visible = filter_sprites(self.root, paths, self.category.get(), self.search.get())
         self.sprite_count.set(f"{len(self.visible)} of {len(self.paths)} sprites")
         self.listbox.delete(0, "end")
@@ -585,6 +598,7 @@ class SpriteEditor:
     def focus_source(self, path):
         if path not in self.paths:
             raise ValueError(f"No editable source PNG found at {path.relative_to(self.root)}.")
+        self.custom_graphics.set("All graphics")
         self.search.set("")
         self.category.set("All sprites")
         self.filter()
@@ -755,7 +769,7 @@ class SpriteEditor:
             self.assignment_choices = self.overworld_choices if category == "Overworld" else self.battle_choices
             if category == "Overworld":
                 self.assignment = self.game.gbc_overworld_entry(self.root, self.path)
-        elif category == "Trainers":
+        elif category == "Trainers" and not hasattr(self.game, "sprite_palette_previews"):
             read_trainer_palette = getattr(self.game, "trainer_palette_entry", trainer_palette_entry)
             self.assignment = read_trainer_palette(self.root)
         if self.profile == "gbc" and not self.game.active_sprite_graphics(self.root, self.path):
@@ -788,6 +802,19 @@ class SpriteEditor:
             if "PAL_ROUTE" in self.palettes:
                 self.palette.set("PAL_ROUTE")
             self.assignment_status.set("Shared map colours; choose a preview palette to simulate other areas.")
+
+        custom_preview = getattr(self.game, "sprite_palette_previews", None)
+        if custom_preview:
+            for name in getattr(self, "custom_preview_names", ()):
+                self.palettes.pop(name, None)
+            custom = custom_preview(self.root, self.path)
+            self.custom_preview_names = tuple(custom)
+            self.palettes.update(custom)
+            self.preview_box.configure(values=list(self.palettes))
+            if custom:
+                self.palette.set(next(iter(custom)))
+                self.assignment_status.set("Native SGB colours: open Palette Editor. "
+                                           + ("Fallback assignment is independent." if self.assignment else ""))
 
     def assignment_changed(self, event=None):
         if self.profile == "attributes":
@@ -1007,7 +1034,7 @@ class SpriteEditor:
                     parent=self.w) or not self.save():
                 return
         selected = self.path
-        palette = self.assigned.get()
+        palette = self.palette.get() if hasattr(self.game, "sprite_palette_previews") else self.assigned.get()
         window = tk.Toplevel(self.w)
         window.transient(self.w)
         custom = getattr(self.game, "open_project_editor", None)

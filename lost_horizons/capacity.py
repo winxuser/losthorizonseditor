@@ -422,7 +422,7 @@ def project_capacity(root, report=None):
     if custom:
         return list(custom(root, report))
     sw = profile == "spaceworld_97"
-    retail = profile in ("vanilla", "yellow", "gbc", "attributes")
+    retail = profile in ("vanilla", "yellow", "gbc", "attributes", "kanto_refined")
     results = []
 
     def collect(category, name, fn):
@@ -522,7 +522,7 @@ def project_capacity(root, report=None):
         def trainer_classes():
             path=root/"constants/trainer_constants.asm"
             limit=None
-            if profile in ("vanilla","yellow","gbc"):
+            if profile in ("vanilla","yellow","gbc","kanto_refined"):
                 try:
                     offset=named_constant(path,"OPP_ID_OFFSET")
                     if 0<offset<255:
@@ -553,7 +553,7 @@ def project_capacity(root, report=None):
     collect("Graphics", "Graphics inventory", lambda: graphics_metrics(root, game.FEATURES, sw))
     collect("Map runtime", "Map runtime usage", lambda: map_runtime_metrics(root, sw))
 
-    if profile in ("vanilla","gbc") and game.FEATURES.edit_overworld_sprites:
+    if profile in ("vanilla","gbc","kanto_refined") and game.FEATURES.edit_overworld_sprites:
         def sprite_registration():
             table=index_table(root/"constants/sprite_constants.asm","NUM_SPRITES")
             n=len(table.entries)-int("SPRITE_NONE" in table.entries.values())
@@ -561,6 +561,18 @@ def project_capacity(root, report=None):
                             basis="Editor write guard",source="constants/sprite_constants.asm",
                             note="This is the current editor's registration limit, not a promise of safe expansion. Runtime sprite sets and bank room are separate.")
         collect("Sprites","Studio sprite registration guard",sprite_registration)
+    if profile == "kanto_refined":
+        def refined_palettes():
+            docs, errors = game.palette_documents(root)
+            if errors:
+                raise ValueError("; ".join(errors))
+            used = sum(sum(v != "Blue" for v in doc.variants) for doc, _ in docs)
+            limit = named_constant(root / "constants/palette_constants.asm", "SGB_PALETTE_COUNT")
+            return Capacity("Palettes", "Native SGB palette library", used, limit, limit,
+                            basis="SGB PAL_TRN fixed library", unit="palettes",
+                            source="data/sgb/sgb_palette_library.asm",
+                            note="Allocated library includes padding and fixed offsets; unfilled rows are not free allocation slots.")
+        collect("Palettes", "Native SGB palette library", refined_palettes)
     if profile in ("gbc","attributes"):
         for name in ("BG palette slots","Object palette slots"):
             results.append(Capacity("Palettes",name,None,limit=8,basis="CGB hardware per context",

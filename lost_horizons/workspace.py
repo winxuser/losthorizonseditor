@@ -27,7 +27,7 @@ def editor_entries(root, profile):
         EditorEntry("palette", "Palette Editor" if features.edit_rgb
                     else "Palette Editor (read-only colours)", "Graphics"),
     ]
-    entries.extend(EditorEntry(key, label, "Graphics")
+    entries.extend(EditorEntry(key, label, getattr(game, "EXTRA_EDITOR_GROUPS", {}).get(key, "Graphics"))
                    for key, label in getattr(game, "EXTRA_EDITORS", ()))
     if features.wild_encounters and (
         (root / "data/wild/grass_water.asm").is_file() or profile == "spaceworld_97"
