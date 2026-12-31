@@ -189,7 +189,8 @@ def preview_candidates(doc, group, index):
     return []
 
 
-def sprite_palette_previews(root, path):
+def native_preview_sources(root, path):
+    """Return exact editable documents and groups for each native preview."""
     kind, name = sprite_name(root, path)
     result = {}
     if kind == "mon":
@@ -197,7 +198,7 @@ def sprite_palette_previews(root, path):
         group = style_group(root, path, name, styles)
         if group is not None:
             doc = styles[0]
-            return {f"Native SGB style | {doc.names[i]}": doc.rgb(i)
+            return {f"Native SGB style | {doc.names[i]}": (doc, i)
                     for i in (group, group + 1)}
     if kind:
         names = {name} if kind == "mon" else {key(n) for n in trainer_pictures(root).get(path, [])}
@@ -208,12 +209,31 @@ def sprite_palette_previews(root, path):
                 label = doc.names[i]
                 if key(label) in names:
                     title = f"Native SGB {table}" + (f" | {label}" if table == "trainer" else "")
-                    result[title] = doc.rgb(i)
+                    result[title] = (doc, i)
     elif sprite_category(root, path) == "Overworld":
-        result["SGB map-dependent (route sample)"] = dict(base_entries(root)).get("PAL_ROUTE", DMG)
+        base = document(root, "base")
+        for i, label in enumerate(base.names):
+            if label == "PAL_ROUTE" and base.variants[i] != "Blue":
+                result["SGB map-dependent (route sample)"] = (base, i)
+                break
         loc = document(root, "location")
-        result.update({f"SGB location | {n}": loc.rgb(i) for i, n in enumerate(loc.names)})
+        result.update({f"SGB location | {n}": (loc, i) for i, n in enumerate(loc.names) if n})
     return result
+
+
+def sprite_palette_previews(root, path):
+    return {label: doc.rgb(group) for label, (doc, group) in native_preview_sources(root, path).items()}
+
+
+def sprite_colour_edits(root, path):
+    from .sprite_colours import SpriteColourEdits
+    sources = native_preview_sources(root, path)
+    base = document(root, "base")
+    choices = pokemon_palette_choices(root)
+    for i, name in enumerate(base.names):
+        if name in choices and base.variants[i] != "Blue":
+            sources[name] = (base, i)
+    return SpriteColourEdits(sources)
 
 
 def graphics_set(root, path):
@@ -236,15 +256,14 @@ def paired_picture(root, path, matches):
     return exact if exact else matches
 
 
-def paired_preview_palette(root, path, selection):
+def paired_preview_palette(root, path, selection, edits=None):
     """Resolve the opposite pose independently while keeping normal/shiny mode."""
     if not selection.startswith(("Native SGB normal", "Native SGB shiny", "Native SGB style | ")):
         return None
     shiny = selection == "Native SGB shiny" or selection.endswith("(shiny)")
-    colors = sprite_palette_previews(root, path)
-    for label, rgb in colors.items():
+    for label, (doc, group) in native_preview_sources(root, path).items():
         if (label == "Native SGB shiny" or label.endswith("(shiny)")) == shiny:
-            return rgb
+            return edits.rgb_for(doc, group) if edits else doc.rgb(group)
     return None
 
 
@@ -320,3 +339,8 @@ def open_project_editor(selected, window, root):
         from .map_assignments import MapPaletteEditor
         return MapPaletteEditor(window, root, selected)
     return None
+
+
+def choose_artwork(editor):
+    from .artwork_picker import show_artwork_picker
+    show_artwork_picker(editor)

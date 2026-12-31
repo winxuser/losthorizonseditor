@@ -80,6 +80,7 @@ class SpriteEditor:
         self.lh_mode = tk.StringVar()
         self.lh_presets = self.game.lh_presets(root) if self.profile == "attributes" else {}
         self.palette_source_error = ""
+        self.native_rgb = None
         battle_reader = self.game.gbc_palette_choices if self.profile == "gbc" else pokemon_palette_choices
         self.battle_choices = self.read_palette_choices(battle_reader)
         self.overworld_choices = (
@@ -144,6 +145,9 @@ class SpriteEditor:
                                     values=self.game.GRAPHICS_SETS)
             graphics.pack(fill="x")
             graphics.bind("<<ComboboxSelected>>", lambda _: self.filter())
+        if choose_artwork := getattr(self.game, "choose_artwork", None):
+            ttk.Button(left, text="Choose Pokémon artwork…",
+                       command=lambda: choose_artwork(self)).pack(fill="x", pady=(6, 0))
         if self.profile == "gbc":
             gen2 = self.game.gbc_gen2(root)
             if gen2 is not None:
@@ -209,6 +213,14 @@ class SpriteEditor:
             self.ow_context_box.pack(side="left", padx=4)
             self.ow_context_box.bind("<<ComboboxSelected>>", lambda _: self.lh_refresh())
             ttk.Label(center, text="Select a colour index, then edit its RGB. Save all writes to source.").pack(anchor="w")
+        elif hasattr(self.game, "sprite_colour_edits"):
+            row = ttk.Frame(center)
+            row.pack(fill="x", pady=4)
+            self.native_edit_button = ttk.Button(row, text="Edit selected colour…", command=self.edit_native_colour, state="disabled")
+            self.native_edit_button.pack(side="left")
+            self.native_reset_button = ttk.Button(row, text="Reset palette colours", command=self.reset_native_colours, state="disabled")
+            self.native_reset_button.pack(side="left", padx=4)
+            ttk.Label(center, text="Choose a palette and colour index; Save all writes RGB and pixels to source.").pack(anchor="w")
         else:
             hint = ("Native RGB colours are editable in the Palette Editor." if self.game.FEATURES.edit_rgb
                     else "Existing palette assignments only; RGB colours are not edited.")
@@ -562,7 +574,7 @@ class SpriteEditor:
         resolve_pair = getattr(self.game, "paired_preview_palette", None)
         if resolve_pair:
             try:
-                other_colors = resolve_pair(self.root, matches[0], self.palette.get()) or colors
+                other_colors = resolve_pair(self.root, matches[0], self.palette.get(), self.native_rgb) or colors
             except (OSError, ValueError, KeyError) as exc:
                 win.destroy()
                 messagebox.showerror("Front / Back", str(exc), parent=self.w)
@@ -622,18 +634,42 @@ class SpriteEditor:
         if not selection:
             return
         path = self.visible[selection[0]]
+        self.open_source(path)
+
+    def focus_artwork(self, path, *, shiny=False):
+        """Open the chosen exact picture and synchronise the source-list filters."""
+        if path not in self.paths:
+            messagebox.showerror("Open sprite", "The selected source picture is no longer available.", parent=self.w)
+            return False
+        if not self.open_source(path):
+            return False
+        self.custom_graphics.set(self.game.graphics_set(self.root, path))
+        self.category.set(sprite_category(self.root, path))
+        self.search.set("")
+        self.filter()
+        if path in self.visible:
+            self.listbox.see(self.visible.index(path))
+        if self.native_rgb:
+            for label in self.native_rgb.sources:
+                if label.startswith("Native SGB ") and (label == "Native SGB shiny" or label.endswith("(shiny)")) == shiny:
+                    self.palette.set(label)
+                    self.draw()
+                    break
+        return True
+
+    def open_source(self, path):
         if path == self.path:
-            return
+            return True
         if not self.allow():
             self.filter()
-            return
+            return False
         try:
             raw = path.read_bytes()
             width, height, pixels = read_sprite(raw)
         except (OSError, ValueError) as exc:
             messagebox.showerror("Open sprite", str(exc), parent=self.w)
             self.filter()
-            return
+            return False
         self.path, self.raw = path, raw
         self.width, self.height, self.saved = width, height, pixels
         self.pixels = bytearray(pixels)
@@ -644,6 +680,7 @@ class SpriteEditor:
         self.canvas.yview_moveto(0)
         self.load_assignment()
         self.draw()
+        return True
 
     def ow_key(self):
         symbol = self.ow_edits.get(self.lh_mode.get())
@@ -726,6 +763,7 @@ class SpriteEditor:
         try:
             self.load_source_assignment()
         except (OSError, ValueError, KeyError, IndexError) as exc:
+            self.native_rgb = None
             self.assignment = None
             self.ow_assign, self.ow_edits, self.ow_entries, self.ow_colors = {}, {}, {}, {}
             self.lh_entries, self.lh_edits = {}, {}
@@ -819,10 +857,13 @@ class SpriteEditor:
             custom = custom_preview(self.root, self.path)
             self.custom_preview_names = tuple(custom)
             self.palettes.update(custom)
+            if make_edits := getattr(self.game, "sprite_colour_edits", None):
+                self.native_rgb = make_edits(self.root, self.path)
+                self.refresh_native_colours()
             self.preview_box.configure(values=list(self.palettes))
             if custom:
                 self.palette.set(next(iter(custom)))
-                self.assignment_status.set("Native SGB colours: open Palette Editor. "
+                self.assignment_status.set("Native SGB colours: select a colour to edit. "
                                            + ("Fallback assignment is independent." if self.assignment else ""))
 
     def assignment_changed(self, event=None):
@@ -849,8 +890,36 @@ class SpriteEditor:
                 return (any(value != self.ow_assign[name][3] for name,value in self.ow_edits.items())
                         or any(value != self.ow_entries[key][3] for key,value in self.ow_colors.items()))
             return any(rgb != self.lh_entries[mode][3] for mode, rgb in self.lh_edits.items())
-        return bool(self.assignment and self.assigned.get()
-                    and self.assigned.get() != self.assignment[3])
+        return bool((self.native_rgb and self.native_rgb.dirty()) or
+                    (self.assignment and self.assigned.get() and self.assigned.get() != self.assignment[3]))
+
+    def refresh_native_colours(self):
+        if self.native_rgb:
+            previews = self.native_rgb.previews()
+            self.palettes.update(previews)
+            # Keep fallback assignment choices consistent with staged RGB colours.
+            for name in self.assignment_choices:
+                if name in previews:
+                    self.assignment_choices[name] = previews[name]
+
+    def edit_native_colour(self):
+        name = self.palette.get()
+        if not self.native_rgb or name not in self.native_rgb.sources:
+            return
+        index = self.brush.get()
+        rgb, _ = colorchooser.askcolor(color="#%02x%02x%02x" % tuple(self.palettes[name][index]),
+                                      title="Edit palette colour", parent=self.w)
+        if rgb is not None:
+            self.native_rgb.set_colour(name, index, tuple(round(v * 31 / 255) for v in rgb))
+            self.refresh_native_colours()
+            self.draw()
+
+    def reset_native_colours(self):
+        name = self.palette.get()
+        if self.native_rgb and name in self.native_rgb.sources:
+            self.native_rgb.reset(name)
+            self.refresh_native_colours()
+            self.draw()
 
     def choose(self, color):
         self.brush.set(color)
@@ -860,6 +929,11 @@ class SpriteEditor:
 
     def draw(self):
         colors = self.palettes[self.palette.get()]
+        if hasattr(self, "native_edit_button"):
+            enabled = bool(self.native_rgb and self.palette.get() in self.native_rgb.sources)
+            state = "normal" if enabled else "disabled"
+            self.native_edit_button.configure(state=state)
+            self.native_reset_button.configure(state=state)
         for i, (button, color) in enumerate(zip(self.swatch_buttons, colors)):
             hex_color = "#%02x%02x%02x" % tuple(color)
             button.configure(text=f"Index {i}", bg=hex_color, activebackground=hex_color,
@@ -978,7 +1052,7 @@ class SpriteEditor:
                     if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()):
                         raise ValueError("Palette table path changed; reopen the project.")
                     changes[path] = change
-            elif self.assignment_dirty():
+            elif self.assignment and self.assigned.get() and self.assigned.get() != self.assignment[3]:
                 if not self.game.FEATURES.edit_rgb and sprite_category(self.root, self.path) == "Trainers":
                     if not messagebox.askyesno("Shared trainer palette",
                             "This changes the shared battle trainer palette for all trainers. Continue?",
@@ -988,11 +1062,23 @@ class SpriteEditor:
                 if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()):
                     raise ValueError("Palette table path changed; reopen the project.")
                 changes[path] = change
+            if self.native_rgb and self.native_rgb.dirty():
+                if not messagebox.askyesno("Save source colours",
+                        "Save RGB edits? Every sprite or screen using these palette rows will change. Backups will be created.",
+                        parent=self.w):
+                    return False
+                for path, change in self.native_rgb.changes().items():
+                    if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()):
+                        raise ValueError("Palette source path changed; reopen the project.")
+                    changes[path] = change
             if changes:
                 write_resize(changes)
                 if self.path in changes:
                     self.raw, self.saved = changes[self.path][1], bytes(self.pixels)
+                selected_palette = self.palette.get()
                 self.load_assignment()
+                if self.native_rgb and selected_palette in self.palettes:
+                    self.palette.set(selected_palette)
                 self.draw()
             return True
         except (OSError, ValueError) as exc:

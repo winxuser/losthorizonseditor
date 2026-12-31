@@ -3,7 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from lost_horizons import profiles
 from lost_horizons.games.kanto_refined import adapter
@@ -11,6 +11,10 @@ from lost_horizons.games.kanto_refined.map_assignments import (
     GameplayAssignments, MapPaletteAssignments,
 )
 from lost_horizons.workspace import editor_entries
+from lost_horizons.games.kanto_refined.artwork import artwork_catalog, artwork_palette
+from lost_horizons.source_io import write_resize
+from lost_horizons.graphics import read_sprite, sprite_png
+from lost_horizons.sprite_editor import SpriteEditor
 
 
 ROW = "    RGB 31,31,31, 10,10,10, 5,5,5, 0,0,0"
@@ -147,6 +151,97 @@ class RefinedTests(unittest.TestCase):
         self.put("data/sgb/sgb_mon_palette_variants.asm", "SGBVariantTestmon:\n" + ROW + "\n")
         _, errors = adapter.palette_documents(self.root)
         self.assertTrue(errors)
+
+
+    def test_artwork_picker_all_sets_and_independent_poses(self):
+        self.add_style_pair()
+        files = ("front/testmon.png", "back/testmonb.png",
+                 "vanilla/front/testmon.png", "vanilla/back/testmonb.png",
+                 "front_rg/testmon.png", "gold_silver/front/testmon.png",
+                 "gold_silver/back/testmonb.png")
+        paths = [self.put("gfx/pokemon/" + name, "") for name in files]
+        for path in paths:
+            path.write_bytes(sprite_png(8, 8, bytes(64)))
+        absent = self.root / "gfx/pokemon/gold_silver/front/absent.png"
+        catalog = artwork_catalog(self.root, paths + [absent])
+        front, back = catalog["TESTMON"]["Front"], catalog["TESTMON"]["Back"]
+        self.assertEqual(len(front), 4)
+        self.assertEqual(len(back), 3)
+        self.assertNotIn("Green", back)
+        self.assertEqual(front["Gold / Silver"], paths[5])
+        self.assertEqual(back["Vanilla Red / Blue"], paths[3])
+        self.assertEqual(front["Green"], paths[4])
+        self.assertIn("(normal)", artwork_palette(self.root, front["Gold / Silver"])[0])
+        self.assertEqual(artwork_palette(self.root, back["Gold / Silver"], True)[0], "Native SGB shiny")
+
+    def test_staged_edit_all_four_colours_and_both_modes(self):
+        self.add_style_pair()
+        path = self.root / "gfx/pokemon/gold_silver/front/testmon.png"
+        model = adapter.sprite_colour_edits(self.root, path)
+        normal, shiny = ("Native SGB style | SGBVariantTestmon (normal)",
+                         "Native SGB style | SGBVariantTestmon (shiny)")
+        for index in range(4):
+            model.set_colour(normal, index, (index, 31-index, 10))
+            model.set_colour(shiny, index, (20, index, 31))
+        self.assertTrue(model.dirty())
+        self.assertEqual(len(model.changes()), 1)
+        normal_doc = adapter.document(self.root, "normal")
+        self.assertEqual(normal_doc.raw, normal_doc.replacement())
+        write_resize(model.changes())
+        saved = adapter.sprite_colour_edits(self.root, path)
+        self.assertFalse(saved.dirty())
+        self.assertEqual(saved.previews()[normal], [tuple(round(v*255/31) for v in (i,31-i,10)) for i in range(4)])
+        self.assertEqual(saved.previews()[shiny], [tuple(round(v*255/31) for v in (20,i,31)) for i in range(4)])
+        self.assertEqual(normal_doc.path.read_bytes(), normal_doc.raw)
+
+    def test_shared_base_palette_alias_and_reset(self):
+        path = self.root / "gfx/sprites/test.png"
+        model = adapter.sprite_colour_edits(self.root, path)
+        route = "SGB map-dependent (route sample)"
+        model.set_colour(route, 0, (3, 4, 5))
+        self.assertEqual(model.previews()[route], model.previews()["PAL_ROUTE"])
+        model.reset("PAL_ROUTE")
+        self.assertFalse(model.dirty())
+        self.assertFalse(model.changes())
+
+
+    def test_editor_saves_exact_sprite_and_palette_together(self):
+        self.add_style_pair()
+        path = self.put("gfx/pokemon/gold_silver/front/testmon.png", "")
+        other = self.put("gfx/pokemon/front/testmon.png", "")
+        initial = sprite_png(8, 8, bytes(64))
+        path.write_bytes(initial)
+        other.write_bytes(initial)
+        model = adapter.sprite_colour_edits(self.root, path)
+        label = "Native SGB style | SGBVariantTestmon (normal)"
+        model.set_colour(label, 0, (2, 5, 8))
+        source = next(iter(model.changes()))
+        original = source.read_bytes()
+
+        editor = SpriteEditor.__new__(SpriteEditor)
+        editor.root, editor.path = self.root, path
+        editor.width = editor.height = 8
+        editor.raw, editor.saved = initial, bytes(64)
+        editor.pixels = bytearray([1] * 64)
+        editor.profile, editor.native_rgb, editor.assignment = "kanto_refined", model, None
+        editor.w, editor.palette = Mock(), Mock()
+        editor.palette.get.return_value = label
+        editor.palettes = model.previews()
+        editor.load_assignment, editor.draw = Mock(), Mock()
+        self.assertTrue(editor.assignment_dirty())
+        with patch("lost_horizons.sprite_editor.messagebox.askyesno", return_value=False):
+            self.assertFalse(editor.save())
+        self.assertEqual(path.read_bytes(), initial)
+        self.assertEqual(source.read_bytes(), original)
+
+        with patch("lost_horizons.sprite_editor.messagebox.askyesno", return_value=True):
+            self.assertTrue(editor.save())
+        self.assertEqual(read_sprite(path.read_bytes())[2], bytes([1] * 64))
+        self.assertEqual(other.read_bytes(), initial)
+        self.assertNotEqual(source.read_bytes(), original)
+        self.assertEqual(artwork_palette(self.root, path)[1][0], tuple(round(v * 255 / 31) for v in (2, 5, 8)))
+        self.assertTrue(list(path.parent.glob("*.bak")))
+        self.assertTrue(list(source.parent.glob("*.bak")))
 
 
 if __name__ == "__main__":
