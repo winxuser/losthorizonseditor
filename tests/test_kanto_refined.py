@@ -94,5 +94,60 @@ class RefinedTests(unittest.TestCase):
         self.assertEqual(len(adapter.base_entries(self.root)), 1)
 
 
+    def add_style_pair(self):
+        self.put("data/sgb/sgb_mon_palette_variants.asm",
+                 "SGBVariantTestmon:\n" + ROW.replace("10,10,10", "7,8,9") + "\n"
+                 + ROW.replace("10,10,10", "4,5,6") + "\n")
+        mask_names = ("SW_FRONT", "SW_BACK", "RB_FRONT", "RB_BACK",
+                      "GREEN_FRONT", "GS_FRONT", "GS_BACK")
+        definitions = "\n".join(f"DEF SGB_STYLE_{name} EQU 1 << {i}"
+                                for i, name in enumerate(mask_names))
+        self.put("engine/gfx/sgb_mon_palette_styles.asm", definitions + "\n"
+                 "DEF SGB_STYLE_GS_BOTH EQU SGB_STYLE_GS_FRONT | SGB_STYLE_GS_BACK\n"
+                 "SGBMonStyleVariants:\n"
+                 "sgb_style_variant DEX_TESTMON, SGB_STYLE_GS_FRONT | SGB_STYLE_SW_BACK, SGBVariantTestmon\n"
+                 "db 0\n")
+
+    def test_style_specific_previews_and_gallery(self):
+        self.add_style_pair()
+        paths = [self.put("gfx/pokemon/" + filename, "") for filename in
+                 ("front/testmon.png", "back/testmonb.png", "gold_silver/front/testmon.png",
+                  "gold_silver/back/testmonb.png", "vanilla/front/testmon.png", "front_rg/testmon.png")]
+        docs, errors = adapter.palette_documents(self.root)
+        self.assertFalse(errors)
+        style = docs[-1][0]
+        self.assertEqual(style.names, ["SGBVariantTestmon (normal)", "SGBVariantTestmon (shiny)"])
+        self.assertEqual(style.replacement(), style.raw)
+        index = adapter.palette_preview_index(self.root)
+        self.assertEqual(set(adapter.preview_candidates(style, 0, index)), {paths[1], paths[2]})
+        self.assertEqual(set(adapter.preview_candidates(style, 1, index)), {paths[1], paths[2]})
+        normal = adapter.document(self.root, "normal")
+        self.assertEqual(set(adapter.preview_candidates(normal, 0, index)), {paths[0], paths[3], paths[4], paths[5]})
+        self.assertEqual(adapter.sprite_palette_previews(self.root, paths[2])[
+            "Native SGB style | SGBVariantTestmon (normal)"], style.rgb(0))
+        self.assertEqual(adapter.paired_preview_palette(self.root, paths[3],
+            "Native SGB style | SGBVariantTestmon (shiny)"), adapter.document(self.root, "shiny").rgb(0))
+        self.assertEqual(adapter.paired_preview_palette(self.root, paths[2], "Native SGB shiny"), style.rgb(1))
+        style.colors[1] = (1, 2, 3)
+        style.save()
+        reread = adapter.palette_documents(self.root)[0][-1][0]
+        self.assertEqual(reread.colors[1], (1, 2, 3))
+        self.assertEqual(reread.colors[5], (4, 5, 6))
+
+    def test_partial_style_update_is_not_treated_as_base(self):
+        self.add_style_pair()
+        (self.root / "engine/gfx/sgb_mon_palette_styles.asm").unlink()
+        _, errors = adapter.palette_documents(self.root)
+        self.assertTrue(errors)
+        with self.assertRaises(OSError):
+            adapter.sprite_palette_previews(self.root, self.root / "gfx/pokemon/front/testmon.png")
+
+    def test_style_incomplete_pair_rejected(self):
+        self.add_style_pair()
+        self.put("data/sgb/sgb_mon_palette_variants.asm", "SGBVariantTestmon:\n" + ROW + "\n")
+        _, errors = adapter.palette_documents(self.root)
+        self.assertTrue(errors)
+
+
 if __name__ == "__main__":
     unittest.main()

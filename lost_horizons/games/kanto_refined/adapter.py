@@ -9,6 +9,7 @@ from ...palette_data import RGBPaletteSource
 from ...profiles import matches_kanto_refined as matches
 from ...source_io import asm_lines, incbin_labels
 from ...sprite_assets import sprite_category, sprite_paths
+from .style_palettes import PALETTE_PATH, load_styles, style_group
 
 FEATURES = Features(edit_rgb=True, edit_overworld_sprites=True,
                     resize_blocksets=True, edit_sprite_sets=True, wild_encounters=True,
@@ -78,6 +79,12 @@ def palette_documents(root):
             docs.append((d, labels))
         except (OSError, ValueError) as exc:
             errors.append(f"{path.relative_to(root)}: {exc}")
+    try:
+        style, _, _ = load_styles(root)
+        if style is not None:
+            docs.append((style, [f"{i:03d} | {name}" for i, name in enumerate(style.names)]))
+    except (OSError, ValueError) as exc:
+        errors.append(f"{PALETTE_PATH}: {exc}")
     return docs, errors
 
 
@@ -145,13 +152,23 @@ def palette_preview_index(root):
         trainers = trainer_pictures(root)
     except (OSError, ValueError):
         trainers = {}
+    try:
+        styles = load_styles(root)
+    except (OSError, ValueError):
+        styles = None
     for path in sprite_paths(root, FEATURES.extra_sprite_folders):
         kind, name = sprite_name(root, path)
         if kind == "trainer":
             for trainer in trainers.get(path, []):
                 index.setdefault((kind, key(trainer)), []).append(path)
         elif name:
-            index.setdefault((kind, name), []).append(path)
+            if kind == "mon" and styles is not None:
+                group = style_group(root, path, name, styles)
+                if group is None:
+                    index.setdefault((kind, name), []).append(path)
+                else:
+                    for i in (group, group + 1):
+                        index.setdefault(("style", styles[0].names[i]), []).append(path)
             entry = pokemon_palette_entry(root, path) if kind == "mon" else None
             if entry:
                 index.setdefault(("base", entry[3]), []).append(path)
@@ -163,6 +180,8 @@ def preview_candidates(doc, group, index):
     name = doc.names[group]
     if kind in ("normal", "shiny"):
         return index.get(("mon", key(name)), [])
+    if kind == "style":
+        return index.get(("style", name), [])
     if kind == "trainer":
         return index.get(("trainer", key(name)), [])
     if kind == "base":
@@ -173,6 +192,13 @@ def preview_candidates(doc, group, index):
 def sprite_palette_previews(root, path):
     kind, name = sprite_name(root, path)
     result = {}
+    if kind == "mon":
+        styles = load_styles(root)
+        group = style_group(root, path, name, styles)
+        if group is not None:
+            doc = styles[0]
+            return {f"Native SGB style | {doc.names[i]}": doc.rgb(i)
+                    for i in (group, group + 1)}
     if kind:
         names = {name} if kind == "mon" else {key(n) for n in trainer_pictures(root).get(path, [])}
         for table in (("normal", "shiny") if kind == "mon" else ("trainer",)):
@@ -208,6 +234,18 @@ def paired_picture(root, path, matches):
     preferred = "Default" if style == "Green front" else style
     exact = [p for p in matches if graphics_set(root, p) == preferred]
     return exact if exact else matches
+
+
+def paired_preview_palette(root, path, selection):
+    """Resolve the opposite pose independently while keeping normal/shiny mode."""
+    if not selection.startswith(("Native SGB normal", "Native SGB shiny", "Native SGB style | ")):
+        return None
+    shiny = selection == "Native SGB shiny" or selection.endswith("(shiny)")
+    colors = sprite_palette_previews(root, path)
+    for label, rgb in colors.items():
+        if (label == "Native SGB shiny" or label.endswith("(shiny)")) == shiny:
+            return rgb
+    return None
 
 
 def town_map_palette(root):

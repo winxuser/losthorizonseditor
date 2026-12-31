@@ -558,13 +558,22 @@ class SpriteEditor:
         colors = self.palettes[self.palette.get()]
         current = (self.width, self.height, self.pixels)
         other = (ow, oh, other_pixels)
-        pictures = (other, current) if opposite == "Pokémon front" else (current, other)
-        for i, (name, picture) in enumerate(zip(("Front", "Back"), pictures)):
+        other_colors = colors
+        resolve_pair = getattr(self.game, "paired_preview_palette", None)
+        if resolve_pair:
+            try:
+                other_colors = resolve_pair(self.root, matches[0], self.palette.get()) or colors
+            except (OSError, ValueError, KeyError) as exc:
+                win.destroy()
+                messagebox.showerror("Front / Back", str(exc), parent=self.w)
+                return
+        pictures = ((other, other_colors), (current, colors)) if opposite == "Pokémon front" else ((current, colors), (other, other_colors))
+        for i, (name, (picture, preview_colors)) in enumerate(zip(("Front", "Back"), pictures)):
             panel = ttk.Frame(win, padding=12)
             panel.grid(row=0, column=i, sticky="n")
             ttk.Label(panel, text=name).pack()
             label = ttk.Label(panel)
-            label.image = self.preview_image(*picture, colors)
+            label.image = self.preview_image(*picture, preview_colors)
             label.configure(image=label.image)
             label.pack()
         ttk.Label(win, text="Preview of current edits and saved matching picture").grid(row=1, columnspan=2, pady=8)
@@ -1060,6 +1069,8 @@ class SpriteEditor:
         self.preview_box.configure(values=list(self.palettes))
         if self.path:
             self.load_assignment()
+            if palette in self.palettes and hasattr(self.game, "sprite_palette_previews"):
+                self.palette.set(palette)
             self.draw()
 
     def in_context_preview(self):
